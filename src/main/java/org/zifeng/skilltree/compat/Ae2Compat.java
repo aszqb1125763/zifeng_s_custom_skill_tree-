@@ -171,20 +171,23 @@ public final class Ae2Compat {
      */
     public static synchronized boolean enable(UUID playerId, int level) {
         int clampedLevel = Math.max(0, Math.min(4, level)); // ★ 下限 0：0 级是合法等级（默认模式）
+        Integer prev = playerId != null ? ACTIVE_PLAYERS.get(playerId) : null;
+        boolean levelChanged = prev == null || prev != clampedLevel;
         if (playerId != null) {
-            Integer prev = ACTIVE_PLAYERS.get(playerId);
             long now = System.currentTimeMillis();
             int currentTargetLevel = lastActivatorLevel();
-            if (prev != null && prev == clampedLevel
-                    && currentModeCode == modeCodeForLevel(currentTargetLevel)
+            if (!levelChanged
+                    && currentModeCode >= modeCodeForLevel(currentTargetLevel)
                     && now - lastVerifyMillis < 1000L) {
                 return true; // 已注册且等级未变（每 tick 调用，幂等快速返回，零反射）
             }
-            // 2026-09-14「谁最后激活谁生效」：重新激活要移到末尾（LinkedHashMap 对已存在 key 的 put 不改顺序）
-            if (prev != null) {
-                ACTIVE_PLAYERS.remove(playerId);
+            // 仅在首次激活或等级实际变化时更新“最后激活者”顺序，避免每 1000ms 校验把多玩家反复推到队尾
+            if (levelChanged) {
+                if (prev != null) {
+                    ACTIVE_PLAYERS.remove(playerId);
+                }
+                ACTIVE_PLAYERS.put(playerId, clampedLevel);
             }
-            ACTIVE_PLAYERS.put(playerId, clampedLevel);
         }
         if (!isAe2Loaded()) {
             return false;
@@ -192,18 +195,35 @@ public final class Ae2Compat {
         try {
             lastVerifyMillis = System.currentTimeMillis();
             // 取最后激活者的等级（不再取最高）
-            Object target = modeForLevel(lastActivatorLevel());
+            int targetLevel = lastActivatorLevel();
+            Object target = modeForLevel(targetLevel);
+            int targetCode = codeOf(target);
             Object instance = getAeConfigInstance();
             Object current = GET_CHANNEL_MODE.invoke(instance);
+            int currentCode = codeOf(current);
             if (current == target) {
-                currentModeCode = codeOf(target); // 已是目标模式：确保模式码已同步
+                if (currentModeCode != targetCode) {
+                    currentModeCode = targetCode; // 已是目标模式：确保模式码已同步
+                    org.zifeng.skilltree.GlobalStateSync.markDirty();
+                }
                 return true; // 已是目标模式：无需重复设置
+            }
+            // 不降级外部模组（如闪电科技高级无线过载控制器）或管理员配置的更高频道模式；
+            // 仅当玩家主动调低自身已激活的技能等级且当前模式不高于其原等级时，才允许降级。
+            boolean allowDowngrade = prev != null && clampedLevel < prev
+                    && currentCode >= 0 && currentCode <= modeCodeForLevel(prev);
+            if (currentCode > targetCode && !allowDowngrade) {
+                if (currentModeCode != currentCode) {
+                    currentModeCode = currentCode;
+                    org.zifeng.skilltree.GlobalStateSync.markDirty();
+                }
+                return true;
             }
             // 设置模式 + 保存配置
             SET_CHANNEL_MODEL.invoke(instance, target);
             SAVE.invoke(instance);
             repathAllGrids();
-            currentModeCode = codeOf(target);
+            currentModeCode = targetCode;
             // 事件驱动：状态实际变化 → 标记全局状态变化（tick 末合并推送，2026-08-28）
             org.zifeng.skilltree.GlobalStateSync.markDirty();
             return true;
