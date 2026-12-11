@@ -702,7 +702,7 @@
   "ui.zifeng_s_custom_skill_tree.panel_page_hint": "◀▶ 滾輪翻頁",
   "chat.zifeng_s_custom_skill_tree.gift_activated": "🎁 %s 已啟用！開啟開關後按時間自動獲得技能點",
   "chat.zifeng_s_custom_skill_tree.no_mod_learn": "⚠ 未安裝%s，學習「%s」無效",
-  "chat.zifeng_s_custom_skill_tree.welcome_intro": "§6[子楓技能樹] §fv%s §7—— 把多餘 FE 能量轉化為技能點，解鎖十一列技能樹 149 種技能！",
+  "chat.zifeng_s_custom_skill_tree.welcome_intro": "§6[子楓技能樹] §fv%s §7—— 把多餘 FE 能量轉化為技能點，解鎖十一列技能樹 151 種技能！",
   "chat.zifeng_s_custom_skill_tree.welcome_author": "§a作者：不無聊的子楓哥 §7（AI 輔助開發，完全開源 MIT）",
   "chat.zifeng_s_custom_skill_tree.welcome_modern_ui": "§b提示：§f推薦安裝 §eModern UI §f最佳化字型與介面顯示！",
   "chat.zifeng_s_custom_skill_tree.admin_reset_done_online": "✅ 已清空玩家 %s 的技能資料並歸零技能點（已即時生效）",
