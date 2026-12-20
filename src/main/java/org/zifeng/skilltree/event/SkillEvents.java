@@ -12,6 +12,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import org.zifeng.skilltree.blockentity.SkillPointConverterBlockEntity;
+import org.zifeng.skilltree.blockentity.StarBeaconBlockEntity;
 import org.zifeng.skilltree.data.PlayerSkillRecord;
 import org.zifeng.skilltree.data.PlayerSkillSavedData;
 import org.zifeng.skilltree.skill.SkillEffects;
@@ -174,6 +175,30 @@ public class SkillEvents {
                 converter.setOwnerUUID(player.getUUID());
                 PlayerSkillSavedData data = PlayerSkillSavedData.get(level);
                 data.bindMachine(machineKey(level, event.getPos()), player.getUUID());
+            } else if (level.getBlockEntity(event.getPos()) instanceof StarBeaconBlockEntity beacon) {
+                PlayerSkillSavedData data = PlayerSkillSavedData.get(level);
+                int owned = data.countMachinesForOwner(player.getUUID(), "beacon|");
+                if (owned >= org.zifeng.skilltree.Config.BEACON_MAX_PER_PLAYER.get()) {
+                    event.setCanceled(true);
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                            "chat.zifeng_s_custom_skill_tree.beacon_limit_player"));
+                    return;
+                }
+                int inChunk = 0;
+                for (net.minecraft.world.level.block.entity.BlockEntity be :
+                        level.getChunkAt(event.getPos()).getBlockEntities().values()) {
+                    if (be instanceof StarBeaconBlockEntity) {
+                        inChunk++;
+                    }
+                }
+                if (inChunk > org.zifeng.skilltree.Config.BEACON_MAX_PER_CHUNK.get()) {
+                    event.setCanceled(true);
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                            "chat.zifeng_s_custom_skill_tree.beacon_limit_chunk"));
+                    return;
+                }
+                beacon.setOwnerUUID(player.getUUID());
+                data.bindMachine(StarBeaconBlockEntity.machineKey(level, event.getPos()), player.getUUID());
             }
         }
     }
@@ -184,6 +209,13 @@ public class SkillEvents {
             if (level.getBlockEntity(event.getPos()) instanceof SkillPointConverterBlockEntity) {
                 PlayerSkillSavedData data = PlayerSkillSavedData.get(level);
                 data.unbindMachine(machineKey(level, event.getPos()));
+            } else if (level.getBlockEntity(event.getPos()) instanceof StarBeaconBlockEntity beacon
+                    && event.getPlayer() instanceof ServerPlayer breaker
+                    && !beacon.isAuthorized(breaker.getUUID())
+                    && !breaker.hasPermissions(2)) {
+                event.setCanceled(true);
+                breaker.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                        "chat.zifeng_s_custom_skill_tree.beacon_break_denied"));
             }
         }
     }

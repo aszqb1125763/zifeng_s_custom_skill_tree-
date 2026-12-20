@@ -33,8 +33,12 @@ public class SkillTreeMod {
         org.zifeng.skilltree.init.ModEntities.ENTITIES.register(modEventBus);
         ModMenus.MENUS.register(modEventBus);
         ModCreativeTabs.TABS.register(modEventBus);
+        org.zifeng.skilltree.init.ModParticles.PARTICLE_TYPES.register(modEventBus);
         ModAttributes.ATTRIBUTES.register(modEventBus);
         org.zifeng.skilltree.init.ModDamageTypes.DAMAGE_TYPES.register(modEventBus);
+        modEventBus.addListener((net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent event) ->
+                event.put(org.zifeng.skilltree.init.ModEntities.ZIFENG_BOSS.get(),
+                        org.zifeng.skilltree.entity.ZifengBossEntity.createAttributes().build()));
 
         modEventBus.addListener(ModNetwork::register);
         modEventBus.addListener(ModCapabilities::registerCapabilities);
@@ -66,6 +70,10 @@ public class SkillTreeMod {
         //   ⚠️ 刻意注册在 UltimateEvents【之后】：让荆棘反伤 / 减伤计算等监听器先跑完，
         //      本类最后清零，避免因取消事件而让它们的副作用逻辑失效。
         NeoForge.EVENT_BUS.register(org.zifeng.skilltree.event.ProtectZoneGuardEvents.class);
+        // 终局支线（目标 2，2026-12-20）：类型化攻击/防护支线结算
+        NeoForge.EVENT_BUS.register(org.zifeng.skilltree.event.CombatPathEvents.class);
+        // 天劫试炼（目标 5，2026-12-20）：倒计时、平台自动入口、恢复、死亡兜底
+        NeoForge.EVENT_BUS.register(org.zifeng.skilltree.event.TrialEvents.class);
         // ⚠️ 2026-09-09 Z-Link 迁移后 AuraEvents/ZoneSkillEvents 已无 @SubscribeEvent 方法，
         //    NeoForge 注册空类会崩（has no @SubscribeEvent methods）→ 不再 register（逻辑已由 ZModules 模块接管）。
         NeoForge.EVENT_BUS.register(MagnetEvents.class);
@@ -145,6 +153,8 @@ public class SkillTreeMod {
         if (FMLLoader.getDist().isClient()) {
             ClientRegistrar.register(modEventBus);
         }
+        // 2026-12-20：所有技能最高 100 级，启动时审计原始上限；异常只警告、不阻断启动。
+        org.zifeng.skilltree.skill.Skills.auditGlobalLevelCap();
         LOGGER.info("[{}] 模组加载完成！", MOD_ID);
     }
 }

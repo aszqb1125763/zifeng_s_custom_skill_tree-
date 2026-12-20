@@ -2,7 +2,11 @@ package org.zifeng.skilltree.client;
 
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
+import org.zifeng.skilltree.init.ModItems;
 import org.zifeng.skilltree.client.screen.SkillPointConverterScreen;
+import org.zifeng.skilltree.client.screen.StarBeaconScreen;
+import org.zifeng.skilltree.client.screen.TrialGateScreen;
 
 /**
  * 客户端 MOD 总线事件手动注册（NeoForge 1.21 推荐方式，避免 @EventBusSubscriber 扫描顺序问题）。
@@ -11,8 +15,12 @@ public class ClientRegistrar {
 
     public static void register(IEventBus modEventBus) {
         modEventBus.addListener(ClientRegistrar::onRegisterEntityRenderers);
+        modEventBus.addListener(ClientRegistrar::onRegisterParticleProviders);
+        modEventBus.addListener(ClientRegistrar::onRegisterClientExtensions);
         modEventBus.addListener(ModKeyBindings::registerKeyBindings);
         modEventBus.addListener(SkillPointConverterScreen::registerScreens);
+        modEventBus.addListener(StarBeaconScreen::registerScreens);
+        modEventBus.addListener(TrialGateScreen::registerScreens);
         // GAME 总线客户端事件手动注册（确保触发）
         NeoForge.EVENT_BUS.register(ModKeyBindingEvents.class);
         // 客户端会话层（2026-09-09：认链接/世界时钟/会话回收广播——死亡重生等场景清模块临时态，修木棍概率失效）
@@ -27,8 +35,14 @@ public class ClientRegistrar {
         NeoForge.EVENT_BUS.register(org.zifeng.skilltree.client.ClientTreasureEvents.class);
         // 杀戮光环·飞剑（2026-10-21）：剑阵 + 贝塞尔飞剑 + 10 格冲击波
         NeoForge.EVENT_BUS.register(org.zifeng.skilltree.client.renderer.AuraSwordRenderer.class);
+        // 试炼 Boss 特效投射物（2026-12-20 第四轮）：服务端单包发射 + 客户端本地曲线插值
+        NeoForge.EVENT_BUS.register(org.zifeng.skilltree.client.renderer.BossSkillFxRenderer.class);
         // 方块扫描：已标记方块 id 的同类方块高亮（★ 2026-10-11，主动扫描 + RenderLevelStageEvent）
         NeoForge.EVENT_BUS.register(org.zifeng.skilltree.client.ClientBlockScanEvents.class);
+        if (org.zifeng.skilltree.compat.CuriosCompat.isLoaded()) {
+            NeoForge.EVENT_BUS.register(
+                    org.zifeng.skilltree.client.ClientCurioTooltipEvents.class);
+        }
         // 技能点 HUD（2026-09-11）：改用 GUI 层注册（MOD 总线），层级在聊天栏之下、血条类层之上。
         // ⚠️ 必须从 GAME 总线的 register(...) 中移除——该类已无 @SubscribeEvent 方法，
         //    NeoForge 会直接崩："has no @SubscribeEvent methods, but register was called anyway"。
@@ -53,12 +67,33 @@ public class ClientRegistrar {
             org.zifeng.skilltree.client.MagnetExclusionClientState.onDisconnect(); // 磁铁屏蔽区缓存重置（防跨服残留）
             org.zifeng.skilltree.client.ZoneExclusionClientState.onDisconnect(); // 机械共鸣选区第一角重置（防跨服残留）
             org.zifeng.skilltree.client.ClientGlobalState.reset(); // 2026-08-28：全局状态缓存重置（防跨服残留）
+            org.zifeng.skilltree.client.ClientTrialState.reset();
+            org.zifeng.skilltree.client.ClientTrialCoinState.reset();
+            org.zifeng.skilltree.client.ClientShopState.reset();
+            org.zifeng.skilltree.client.BossSkillFxClientState.clear();
         });
+    }
+
+    private static void onRegisterClientExtensions(RegisterClientExtensionsEvent event) {
+        event.registerItem(new AccessoryClientExtensions(),
+                ModItems.STARLIGHT_RING.get(), ModItems.ECHO_AMULET.get());
     }
 
     /** 实体渲染器注册（MOD 总线） */
     private static void onRegisterEntityRenderers(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(org.zifeng.skilltree.init.ModEntities.AURA_SWORD.get(),
                 org.zifeng.skilltree.client.renderer.AuraSwordEntityRenderer::new);
+        event.registerEntityRenderer(org.zifeng.skilltree.init.ModEntities.ZIFENG_BOSS.get(),
+                org.zifeng.skilltree.client.renderer.ZifengBossRenderer::new);
+        event.registerBlockEntityRenderer(org.zifeng.skilltree.init.ModBlockEntities.TRIAL_GATE.get(),
+                org.zifeng.skilltree.client.renderer.StargateRenderer::new);
+        event.registerBlockEntityRenderer(org.zifeng.skilltree.init.ModBlockEntities.STAR_BEACON.get(),
+                org.zifeng.skilltree.client.renderer.StarBeaconRenderer::new);
+    }
+
+    private static void onRegisterParticleProviders(
+            net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent event) {
+        event.registerSpriteSet(org.zifeng.skilltree.init.ModParticles.STAR_SPARK.get(),
+                org.zifeng.skilltree.client.particle.StarSparkParticle.Provider::new);
     }
 }

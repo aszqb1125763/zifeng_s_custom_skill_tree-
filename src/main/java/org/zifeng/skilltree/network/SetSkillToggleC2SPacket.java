@@ -32,6 +32,9 @@ public record SetSkillToggleC2SPacket(String skillId, boolean enabled) implement
     public static void handle(SetSkillToggleC2SPacket packet, IPayloadContext ctx) {
         ctx.enqueueWork(() -> {
             if (ctx.flow().isServerbound() && ctx.player() instanceof ServerPlayer player) {
+                if (org.zifeng.skilltree.skill.SkillGate.isInTrial(player.getUUID())) {
+                    return;
+                }
                 if (!Skills.ALL_SKILLS.contains(packet.skillId())) {
                     return;
                 }

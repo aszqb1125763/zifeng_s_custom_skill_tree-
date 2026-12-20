@@ -51,6 +51,8 @@ public class ModCommands {
                 .then(Commands.argument("id", ResourceLocationArgument.id())
                         .suggests(BLACKLIST_SUGGESTIONS)
                         .executes(ctx -> removeBlacklist(ctx))));
+        BeaconCommands.register(dispatcher);
+        TrialCommands.register(dispatcher);
     }
 
     /** /hmd：把手持物品加入黑名单 */

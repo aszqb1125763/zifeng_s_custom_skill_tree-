@@ -34,13 +34,18 @@ public record ResetSkillC2SPacket(String skillId) implements CustomPacketPayload
     public static void handle(ResetSkillC2SPacket packet, IPayloadContext ctx) {
         ctx.enqueueWork(() -> {
             if (ctx.flow().isServerbound() && ctx.player() instanceof ServerPlayer player) {
+                if (org.zifeng.skilltree.skill.SkillGate.isInTrial(player.getUUID())) {
+                    return;
+                }
                 String skillId = packet.skillId();
                 if (skillId == null || !Skills.ALL_SKILLS.contains(skillId)) {
                     return;
                 }
                 PlayerSkillSavedData data = PlayerSkillSavedData.get(player.serverLevel());
                 PlayerSkillRecord record = data.getOrCreatePlayer(player.getUUID());
-                int learned = record.getLearnedPoints(skillId);
+                // 用 raw 判定“旧存档是否学过”：作者禁用会把 effectiveLearnedLevel 夹成 0，
+                // 但旧存档里仍存着点数，必须允许玩家用重置把已投入点数全额取回（不能吞点）。
+                int learned = record.getRawLearnedPoints(skillId);
                 if (learned <= 0) {
                     player.sendSystemMessage(Component.translatable("chat.zifeng_s_custom_skill_tree.reset_not_learned"));
                     return;

@@ -6,6 +6,8 @@ out/
 
 # --- 运行数据（含个人存档/日志，绝不提交） ---
 run/
+run-server-test/
+run-client-test/
 
 # --- IDE ---
 .idea/

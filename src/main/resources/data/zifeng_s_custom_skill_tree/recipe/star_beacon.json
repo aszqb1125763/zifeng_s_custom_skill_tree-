@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "OOO",
+    "OSO",
+    "OOO"
+  ],
+  "key": {
+    "O": {
+      "item": "minecraft:obsidian"
+    },
+    "S": {
+      "item": "zifeng_s_custom_skill_tree:star_energy_converter"
+    }
+  },
+  "result": {
+    "id": "zifeng_s_custom_skill_tree:star_beacon",
+    "count": 1
+  }
+}

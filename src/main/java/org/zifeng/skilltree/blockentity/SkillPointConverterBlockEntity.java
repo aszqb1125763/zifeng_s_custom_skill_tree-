@@ -342,6 +342,15 @@ public class SkillPointConverterBlockEntity extends BlockEntity implements MenuP
             be.updateLitState(level);
             return;
         }
+        // 2026-12-20：包作者关闭转换机来源时，等同不工作：清空进度、不结算、不产点。
+        if (!org.zifeng.skilltree.skill.SkillPointSource.CONVERTER.isEnabled()) {
+            if (be.progress > 0) {
+                be.progress = 0;
+                be.setChanged();
+            }
+            be.updateLitState(level);
+            return;
+        }
         // 能量输入中断判定：超过 1 秒（20 tick）未收到能量输入才清空进度。
         // 原来 >1 tick 就清空，导致推送间隔 >2 tick 的能量源（线缆/发电机等）进度被反复清零，永远到不了 100%。
         if (be.lastReceiveTick < 0 || gameTime - be.lastReceiveTick > PROGRESS_IDLE_TICKS) {
@@ -409,6 +418,9 @@ public class SkillPointConverterBlockEntity extends BlockEntity implements MenuP
         if (ownerUUID == null || amount <= 0) {
             return;
         }
+        if (!org.zifeng.skilltree.skill.SkillPointSource.CONVERTER.isEnabled()) {
+            return;
+        }
         if (level instanceof ServerLevel serverLevel) {
             PlayerSkillSavedData data = PlayerSkillSavedData.get(serverLevel);
             PlayerSkillRecord record = data.getOrCreatePlayer(ownerUUID);
@@ -417,16 +429,17 @@ public class SkillPointConverterBlockEntity extends BlockEntity implements MenuP
             // 全能精通：技能点获取速度 -20%
             double rate = org.zifeng.skilltree.skill.SkillEffects.getSkillPointRate(record);
             double granted = amount * rate;
-            if (granted > 0) {
-                record.addSkillPoints(granted);
-            }
+            boolean grantedOk = granted > 0
+                    && org.zifeng.skilltree.skill.SkillPointSource.CONVERTER.grant(record, granted);
             data.setDirty();
             // ⚠️ 子系统联动（2026-08-28）：
             //  ① 阶梯进度缓存失效（下一 tick 机器 getThreshold 自动重读玩家整体进度）
             //  ② 技能点增量合并推送（每 10 tick 一个 16 字节增量包，替代全量）
             org.zifeng.skilltree.PlayerPushState push = org.zifeng.skilltree.PlayerPushState.get(ownerUUID);
             push.invalidateConvertedCache();
-            push.addSkillPointDelta(granted, serverLevel);
+            if (grantedOk) {
+                push.addSkillPointDelta(granted, serverLevel);
+            }
         }
     }
 

@@ -48,6 +48,31 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
+        // Dedicated isolated server for automated / manual self-tests.
+        // Never points at the developer's normal run/ world.
+        serverTest {
+            server()
+            programArgument '--nogui'
+            gameDirectory = project.file('run-server-test')
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        // Isolated client smoke-test instance (never touches the normal run/ world).
+        clientSmoke {
+            client()
+            gameDirectory = project.file('run-client-test')
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        // 隔离多人联机测试客户端：自动连接本机隔离测试服（run-server-test），
+        // 用于通过 RCON + 实机界面验证试炼/Boss/商店等流程。绝不连接正式存档。
+        clientTrialTest {
+            client()
+            gameDirectory = project.file('run-client-test')
+            programArguments.addAll '--quickPlayMultiplayer', '127.0.0.1:25576'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
         // This run config launches GameTestServer and runs all registered gametests, then exits.
         // By default, the server will crash when no gametests are provided.
         // The gametest system is also enabled by default for other run configs under the /test command.
@@ -100,6 +125,8 @@ sourceSets.main.resources { srcDir 'src/generated/resources' }
 dependencies {
     // Jade API（compileOnly：仅编译用；运行时若未安装 Jade 不会加载插件类，绝不崩溃）
     compileOnly "maven.modrinth:jade:15.10.6+neoforge"
+    // Curios API（compileOnly：自占槽饰品可选兼容；运行时未安装 Curios 时走普通物品回退，不崩溃）
+    compileOnly files('libs/curios-neoforge-9.5.1+1.21.1-api.jar')
 }
 
 // This block of code expands all declared replace properties in the specified resource targets.

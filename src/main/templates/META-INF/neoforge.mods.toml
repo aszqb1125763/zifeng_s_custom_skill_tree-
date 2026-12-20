@@ -85,6 +85,15 @@ versionRange = "[0,)"
 ordering = "AFTER"
 side = "CLIENT"
 
+# ★ 2026-12-20 目标 7：自占槽饰品可选兼容 Curios。
+#   未安装时不创建 Curios 物品实现，退回普通饰品物品（仅收藏 + 提示），绝不崩游戏。
+[[dependencies."${mod_id}"]]
+modId = "curios"
+type = "optional"
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "BOTH"
+
 # Features are specific properties of the game environment, that you may want to declare you require. This example declares
 # that your mod requires GL version 3.2 or higher. Other features will be added. They are side aware so declaring this won't
 # stop your mod loading on the server for example.

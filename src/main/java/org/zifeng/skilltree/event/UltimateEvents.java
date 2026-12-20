@@ -31,6 +31,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingExperienceDropEvent;
 import org.zifeng.skilltree.SkillTreeMod;
+import org.zifeng.skilltree.combat.FinalCombat;
 import org.zifeng.skilltree.data.PlayerSkillRecord;
 import org.zifeng.skilltree.data.PlayerSkillSavedData;
 import org.zifeng.skilltree.skill.SkillEffects;
@@ -63,6 +64,11 @@ public class UltimateEvents {
      */
     private static final int INFINITE_DURATION = 1_000_000_000;
 
+    /** 判定期限：-1 是原版 infinite 标记，≥ 阈值是金身写入的 Integer.MAX_VALUE 旧写法。 */
+    private static boolean isInfiniteEffectDuration(net.minecraft.world.effect.MobEffectInstance effect) {
+        return effect.getDuration() < 0 || effect.getDuration() >= INFINITE_DURATION;
+    }
+
     // ============ 凤凰涅槃状态 ============
     private static final Map<UUID, Long> reviveCooldownUntil = new HashMap<>(); // 世界时间 tick
     /** 已发送过"就绪"状态的玩家（2026-08-28 性能：就绪态不随 tick 变化，只发一次，避免每秒重复发包） */
@@ -73,16 +79,6 @@ public class UltimateEvents {
     // ============ 全能精通免死状态 ============
     private static final Map<UUID, Long> masterUndyingUntil = new HashMap<>(); // 免死保底冷却
     private static final Map<UUID, Long> masterInvulnUntil = new HashMap<>(); // 免死触发后的无敌期
-
-    /** 全能精通是否已学且启用 */
-    private static boolean isMasterEnabled(PlayerSkillRecord record) {
-        return record.getLearnedPoints(Skills.ULT_MASTER) > 0 && record.isEnabled(Skills.ULT_MASTER);
-    }
-
-    /** 虚空之躯是否已学且启用（三层无敌，优先于全能精通） */
-    private static boolean isVoidBodyEnabled(PlayerSkillRecord record) {
-        return record.getLearnedPoints(Skills.ULT_VOID_BODY) > 0 && record.isEnabled(Skills.ULT_VOID_BODY);
-    }
 
     /** 技能授予的飞行权限记录（用于"关闭技能→回收"与"登出→回收"，防止误关创造模式/其他模组的飞行） */
     private static final Set<UUID> SKILL_FLIGHT_GRANTED = new HashSet<>();
@@ -131,6 +127,47 @@ public class UltimateEvents {
         player.onUpdateAbilities();
     }
 
+    /**
+     * 清掉旧版本“金刚不坏”留下的超上限无限时长抗性提升。
+     * 仅处理无期限效果，避免旧存档继续拥有抗性提升 V 以上，同时不误伤普通的有限时长药水效果。
+     */
+    public static void clampInfiniteResistance(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        var cur = player.getEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
+        if (cur != null && isInfiniteEffectDuration(cur) && cur.getAmplifier() > 3) {
+            replaceResistance(player, cur, 3);
+        }
+    }
+
+    /**
+     * 试炼内统一上限：玩家、Boss 与生物的抗性提升 V 及以上一律压回 IV。
+     * 保留原效果剩余时长与显示标志，只降低 amplifier。
+     */
+    public static void clampResistanceEffect(LivingEntity entity, int maxAmplifier) {
+        if (entity == null) {
+            return;
+        }
+        var cur = entity.getEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
+        if (cur != null && cur.getAmplifier() > maxAmplifier) {
+            replaceResistance(entity, cur, maxAmplifier);
+        }
+    }
+
+    private static void replaceResistance(LivingEntity entity,
+                                          net.minecraft.world.effect.MobEffectInstance cur,
+                                          int amplifier) {
+        int duration = cur.getDuration();
+        boolean ambient = cur.isAmbient();
+        boolean visible = cur.isVisible();
+        boolean showIcon = cur.showIcon();
+        entity.removeEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
+        entity.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE,
+                duration, amplifier, ambient, visible, showIcon));
+    }
+
     // ============ 再生体魄：每秒回血 + 宇宙的青睐：真创造飞行 + 不坏金身 buff ============
     /**
      * Z-Link 门面迁移（2026-09-09）：原 onPlayerTick 事件 body 原样抽为 tickPlayer，
@@ -168,7 +205,8 @@ public class UltimateEvents {
             // 2026-08-31：改无限时长（Integer.MAX_VALUE，HUD 显示 **:** 不倒数）；关闭/未点亮时按特征回收本技能的效果
             if (record.getLearnedPoints(Skills.ULT_GOLDEN) > 0 && record.isEnabled(Skills.ULT_GOLDEN)) {
                 if (player.tickCount % 20 == 0) {
-                    int resist = org.zifeng.skilltree.Config.GOLDEN_RESISTANCE_LEVEL.get();
+                    // 目标 2：金刚不坏不能替代最终真无敌；即使配置被改成更高级，也按最多 4 级生效。
+                    int resist = Math.min(4, org.zifeng.skilltree.Config.GOLDEN_RESISTANCE_LEVEL.get());
                     int absorb = org.zifeng.skilltree.Config.GOLDEN_ABSORPTION_LEVEL.get();
                     int fire = org.zifeng.skilltree.Config.GOLDEN_FIRE_RESISTANCE_LEVEL.get();
                     if (resist > 0) {
@@ -176,6 +214,10 @@ public class UltimateEvents {
                         if (cur == null || cur.getAmplifier() < resist - 1) {
                             player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                                     net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE, Integer.MAX_VALUE, resist - 1, false, false, false));
+                        } else if (cur.getAmplifier() > resist - 1
+                                && isInfiniteEffectDuration(cur)) {
+                            // 旧版本金身可能留下了 10 级无限抗性；按当前技能上限改回来，不能让旧效果继续免疫。
+                            replaceResistance(player, cur, resist - 1);
                         }
                     }
                     if (absorb > 0) {
@@ -195,11 +237,12 @@ public class UltimateEvents {
                 }
             } else {
                 // 未点亮/关闭/已重置 → 回收本技能加的无限效果（特征：无限时长 + amplifier 匹配配置等级）
-                int resist = org.zifeng.skilltree.Config.GOLDEN_RESISTANCE_LEVEL.get();
+                int resist = Math.min(4, org.zifeng.skilltree.Config.GOLDEN_RESISTANCE_LEVEL.get());
                 int absorb = org.zifeng.skilltree.Config.GOLDEN_ABSORPTION_LEVEL.get();
                 int fire = org.zifeng.skilltree.Config.GOLDEN_FIRE_RESISTANCE_LEVEL.get();
                 var r = player.getEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
-                if (r != null && r.getDuration() >= INFINITE_DURATION && r.getAmplifier() == resist - 1) {
+                if (r != null && isInfiniteEffectDuration(r)
+                        && (r.getAmplifier() == resist - 1 || r.getAmplifier() >= 4)) {
                     player.removeEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
                 }
                 var a = player.getEffect(net.minecraft.world.effect.MobEffects.ABSORPTION);
@@ -312,7 +355,7 @@ public class UltimateEvents {
                 }
             }
             // 全能精通：全方位防御（参考 Re:Avaritia 无尽套 + DE 混沌护胸）
-            if (isMasterEnabled(record)) {
+            if (FinalCombat.isFinalDefense(record)) {
                 // ① 负面效果免疫：每 tick 清除非有益效果（保留不坏金身的抗性/吸收等有益 buff）
                 if (player.tickCount % 10 == 0) {
                     var effects = new java.util.ArrayList<>(player.getActiveEffects());
@@ -346,7 +389,7 @@ public class UltimateEvents {
             }
             // 虚空之躯：三层无敌之每 tick 修复层（参考虚空之矛）——回满血 + 吸收 20 + 氧气无限 + 灭火 + 清负面 + 虚空救援
             // ⚠️ 放在全能精通之后：虚空之躯是全能精通的升级，防御更强（血量恒满而非免死保底）
-            if (isVoidBodyEnabled(record)) {
+            if (FinalCombat.isFinalDefense(record)) {
                 // ① 血量只增不减：持续回满（等效虚空之矛 setHealth 只增不减）；%5 节流降低战斗中属性重算频率
                 if (player.getHealth() < player.getMaxHealth() && player.tickCount % 5 == 0) {
                     player.setHealth(player.getMaxHealth());
@@ -455,8 +498,8 @@ public class UltimateEvents {
             if (pen > 0) {
                 event.setNewDamage(event.getNewDamage() * (float) (1 + pen));
             }
-            // 死神凝视（处决）：攻击非玩家生物，目标生命低于阈值（Config，默认 15%）时按概率直接处决
-            if (record.getLearnedPoints(Skills.ULT_REAPER) > 0 && record.isEnabled(Skills.ULT_REAPER)
+            // 死神凝视（处决）已经并入最终攻击终点：只有真·秒杀解锁后才生效
+            if (FinalCombat.isFinalAttack(record)
                     && !(event.getEntity() instanceof ServerPlayer)
                     && event.getEntity() instanceof LivingEntity target
                     && target.isAlive()
@@ -681,7 +724,7 @@ public class UltimateEvents {
             UUID uuid = player.getUUID();
             // 虚空之躯：绝对不死（三层无敌第二层，死亡事件直接取消并回满血，无冷却）
             //    参考虚空之矛 onLivingDeath cancel + 回满血；优先于全能精通免死保底
-            if (isVoidBodyEnabled(record)) {
+            if (FinalCombat.isFinalDefense(record)) {
                 event.setCanceled(true);
                 player.setHealth(player.getMaxHealth());
                 player.hurtTime = 0;
@@ -690,7 +733,7 @@ public class UltimateEvents {
             }
 
             // 全能精通免死保底（参考 DE Undying 不死模块）：冷却内保 1 血，冷却好则回血+清负面+无敌
-            if (isMasterEnabled(record)) {
+            if (FinalCombat.isFinalDefense(record)) {
                 long masterCdUntil = masterUndyingUntil.getOrDefault(uuid, 0L);
                 long invulnUntil = masterInvulnUntil.getOrDefault(uuid, 0L);
                 if (now < invulnUntil) {
@@ -753,17 +796,15 @@ public class UltimateEvents {
     public static void onLivingIncomingDamage(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             PlayerSkillRecord record = getRecord(player);
-            // 0. 虚空之躯：全伤害完全免疫（三层无敌第一层，优先于全能精通的百分比减免）
-            //    对所有伤害类型生效，包括真伤/混沌/指令伤害，数值直接归零
-            if (isVoidBodyEnabled(record)) {
+            // 0. 真·无敌：最终技能 100 + 四护支线 100，所有类型伤害归零
+            if (FinalCombat.isFinalDefense(record)) {
                 event.setAmount(0);
-                return; // 虚空之躯完全免疫，无需再走后续减伤层
+                return;
             }
-            // 0.5 全能精通：全伤害减免 100%（对所有伤害类型生效，包括真伤/混沌/指令；参考 DE 混沌护胸的全伤害防护）
-            //    /kill 指令伤害也免疫（它走 LivingDeathEvent，由免死保底拦截；此处对走伤害事件的伤害全额减免）
-            if (isMasterEnabled(record)) {
-                float masterReduction = org.zifeng.skilltree.Config.MASTER_DAMAGE_REDUCTION.get().floatValue();
-                event.setAmount(event.getAmount() * (1 - masterReduction));
+            // 0.5 全能精通 1~99 级：部分全类型减伤，最多为基础配置 × 部分封顶（默认 80%）
+            double masterPartial = FinalCombat.masterPartialDamageReduction(record);
+            if (masterPartial > 0) {
+                event.setAmount(event.getAmount() * (float) (1 - masterPartial));
             }
             // 1. 物理减伤（自定义属性，独立于原版护甲的计算层，替代原 CombatRulesMixin 的全局修改）
             //    仅对会被护甲阻挡的伤害生效（BYPASSES_ARMOR 的伤害不减免），与原版行为一致
@@ -797,7 +838,7 @@ public class UltimateEvents {
     public static void onLivingFall(net.neoforged.neoforge.event.entity.living.LivingFallEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             PlayerSkillRecord record = getRecord(player);
-            if (isVoidBodyEnabled(record) || isMasterEnabled(record)) {
+            if (FinalCombat.isFinalDefense(record)) {
                 event.setCanceled(true); // 摔落无伤
             }
         }
@@ -807,7 +848,7 @@ public class UltimateEvents {
     public static void onKnockBack(net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             PlayerSkillRecord record = getRecord(player);
-            if (isVoidBodyEnabled(record) || isMasterEnabled(record)) {
+            if (FinalCombat.isFinalDefense(record)) {
                 event.setCanceled(true); // 免疫击退
             }
         }

@@ -22,6 +22,10 @@ public class ModDamageTypes {
     public static final Supplier<DamageType> CHAOS_DAMAGE = DAMAGE_TYPES.register("chaos_damage",
             () -> new DamageType("chaos_damage", 0.1F));
 
+    /** 试炼 Boss 破甲真伤：无视护甲、抗性、药水、附魔与盾牌；仍遵守试炼最终禁则。 */
+    public static final Supplier<DamageType> TRIAL_BOSS_PIERCE = DAMAGE_TYPES.register(
+            "trial_boss_pierce", () -> new DamageType("trial_boss_pierce", 0.0F));
+
     /** 混沌伤害标签（与 DE 对齐，供 getDamageLevel 判定） */
     public static TagKey<DamageType> chaoticTag() {
         return TagKey.create(Registries.DAMAGE_TYPE,
@@ -35,5 +39,14 @@ public class ModDamageTypes {
 
     public static ResourceLocation chaosDamageId() {
         return ResourceLocation.fromNamespaceAndPath(SkillTreeMod.MOD_ID, "chaos_damage");
+    }
+
+    /** 试炼 Boss 破甲真伤类型的 ResourceKey（供构造 DamageSource）。 */
+    public static net.minecraft.resources.ResourceKey<DamageType> trialBossPierceKey() {
+        return net.minecraft.resources.ResourceKey.create(Registries.DAMAGE_TYPE, trialBossPierceId());
+    }
+
+    public static ResourceLocation trialBossPierceId() {
+        return ResourceLocation.fromNamespaceAndPath(SkillTreeMod.MOD_ID, "trial_boss_pierce");
     }
 }
