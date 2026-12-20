@@ -9,6 +9,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.Item;
+import org.zifeng.skilltree.skill.SkillGate;
 import org.zifeng.skilltree.skill.Skills;
 
 import java.util.Collections;
@@ -31,8 +32,17 @@ import java.util.UUID;
  */
 public class PlayerSkillRecord {
     private final UUID owner;
+    /** 读档期间发生过退点/等级迁移，需要让 SavedData 至少落盘一次。不参与序列化。 */
+    private boolean loadMigrationPending;
     /** 剩余技能点（支持小数：基础每级 1，增幅每级 2，终极/光环 1 或更多） */
     private double skillPoints;
+    /**
+     * 试炼金币账户余额（目标 8，2026-12-20）。
+     * 非物品、不可交易，只能由试炼胜利或 OP 测试命令写入；技能重洗/硬重置都不清空。
+     */
+    private int trialCoins;
+    /** 试炼商店累计购买数量（productId -> count），用于限购；重洗技能不清空。 */
+    private final Map<String, Integer> shopPurchases = new HashMap<>();
     private final Map<String, Integer> learnedSkills = new HashMap<>();
     private final Map<String, Boolean> toggles = new HashMap<>();
     /** 生效等级：技能ID -> 启用的等级数（<=已学等级） */
@@ -570,6 +580,11 @@ public class PlayerSkillRecord {
         return owner;
     }
 
+    /** 读档迁移是否改过数据（供 SavedData 标记 dirty，保证迁移结果落盘）。 */
+    public boolean hadLoadMigration() {
+        return loadMigrationPending;
+    }
+
     public double getSkillPoints() {
         return skillPoints;
     }
@@ -582,12 +597,110 @@ public class PlayerSkillRecord {
         this.skillPoints = Math.max(0, this.skillPoints + amount);
     }
 
+    public int getTrialCoins() {
+        return trialCoins;
+    }
+
+    public void setTrialCoins(int coins) {
+        trialCoins = Math.max(0, coins);
+    }
+
+    /** 返回实际变化量（已按 0 下限和 int 上限夹取）。 */
+    public int addTrialCoins(long amount) {
+        long next = Math.max(0L, Math.min(Integer.MAX_VALUE, (long) trialCoins + amount));
+        int delta = (int) (next - trialCoins);
+        trialCoins = (int) next;
+        return delta;
+    }
+
+    public int getShopPurchaseCount(String productId) {
+        return shopPurchases.getOrDefault(productId, 0);
+    }
+
+    public void addShopPurchaseCount(String productId, int count) {
+        if (productId == null || productId.isBlank() || count <= 0) {
+            return;
+        }
+        long next = (long) getShopPurchaseCount(productId) + count;
+        shopPurchases.put(productId, (int) Math.min(Integer.MAX_VALUE, next));
+    }
+
     public Map<String, Integer> getLearnedSkills() {
         return Collections.unmodifiableMap(learnedSkills);
     }
 
     public int getLearnedPoints(String skillId) {
+        return org.zifeng.skilltree.skill.SkillGate.effectiveLearnedLevel(
+                owner, skillId, getRawLearnedPoints(skillId));
+    }
+
+    /**
+     * Raw learned points stored in the player save, bypassing author-disable/trial gates.
+     * Use this for persistence, refunds, admin commands and the skill-screen ledger only.
+     */
+    public int getRawLearnedPoints(String skillId) {
         return learnedSkills.getOrDefault(skillId, 0);
+    }
+
+    /**
+     * 读档时把超过全局上限（100 级）的已学等级退回：按超出等级的已投入成本 100% 加回技能点。
+     * 仅处理真实存储值超过 100 的记录；不修改低上限技能的旧遗留等级。
+     */
+    private void enforceGlobalLevelCapOnLoad() {
+        double refundTotal = 0.0;
+        boolean changed = false;
+        for (Map.Entry<String, Integer> entry : learnedSkills.entrySet()) {
+            int points = entry.getValue() == null ? 0 : entry.getValue();
+            if (points <= Skills.GLOBAL_MAX_SKILL_LEVEL) {
+                continue;
+            }
+            int capped = Math.max(0, Skills.GLOBAL_MAX_SKILL_LEVEL);
+            double paidForAll = totalSpent(entry.getKey(), points);
+            double paidForKept = totalSpent(entry.getKey(), capped);
+            refundTotal += Math.max(0.0, paidForAll - paidForKept);
+            entry.setValue(capped);
+            changed = true;
+        }
+        if (changed) {
+            skillPoints += refundTotal;
+            loadMigrationPending = true;
+            org.zifeng.skilltree.SkillTreeMod.LOGGER.info(
+                    "[技能等级迁移] {} 超过全局上限 {} 级，已按已投入成本退回 {} 技能点",
+                    owner, Skills.GLOBAL_MAX_SKILL_LEVEL, refundTotal);
+        }
+    }
+
+    /**
+     * 旧技能「铁壁金身 BODY」退款（2026-12-20 补洞）。
+     *
+     * <p>BODY 在 1.4.2 被拆分为磐石之躯 + 金身真解，但由于当时没有加入
+     * {@code isRemovedSkill}，旧存档中的 BODY 点数一直没有退款，也可能被 1.4.2 的
+     * ÷10 等级压缩改小。这里在读取旧存档的最前面处理：
+     * <ul>
+     *   <li>若 LvCompressed=false（1.4.2 之前的旧档）：存储等级即原等级；</li>
+     *   <li>若 LvCompressed=true（已加载过 1.4.2+ 的旧档）：存储等级约为原等级 ÷10，
+     *       按 ×10 还原；四舍五入造成的少量误差接受。</li>
+     * </ul>
+     * 旧基础技能消耗为第 n 级 n 点（线性），累计为 n(n+1)/2。
+     */
+    private void refundLegacyBodyBeforeCompression(boolean lvCompressed) {
+        Integer storedBox = learnedSkills.remove(Skills.BODY);
+        if (storedBox == null || storedBox <= 0) {
+            return;
+        }
+        // 防御损坏/异常数据：1.4.2 之前基础技能上限 1000，压缩后约为 100。
+        int stored = Math.min(100_000, storedBox);
+        long originalLevels = lvCompressed ? (long) stored * Skills.LEVEL_COMPRESSION : stored;
+        originalLevels = Math.max(0L, Math.min(1000L, originalLevels));
+        double refund = originalLevels * (originalLevels + 1.0) / 2.0;
+        skillPoints += refund;
+        toggles.remove(Skills.BODY);
+        activeLevels.remove(Skills.BODY);
+        auraTargetModes.remove(Skills.BODY);
+        loadMigrationPending = true;
+        org.zifeng.skilltree.SkillTreeMod.LOGGER.info(
+                "[技能合并] 旧技能 BODY 已删除：{} 级（压缩标记 {}）→ 退还 {} 技能点（owner={}）",
+                originalLevels, lvCompressed, refund, owner);
     }
 
     // ============ 生效等级（独立设置开启的等级） ============
@@ -596,12 +709,21 @@ public class PlayerSkillRecord {
      * 当前生效等级：<= 已学等级。未设置时默认=已学等级。
      */
     public int getActiveLevel(String skillId) {
-        return Math.max(0, Math.min(getLearnedPoints(skillId), activeLevels.getOrDefault(skillId, Integer.MAX_VALUE)));
+        int learned = getLearnedPoints(skillId);
+        if (learned <= 0) {
+            return 0;
+        }
+        if (org.zifeng.skilltree.skill.SkillGate.isInTrial(owner)) {
+            // Trial profiles are authoritative; the player's normal active-level slider must not
+            // silently disable a skill that the trial preset grants.
+            return learned;
+        }
+        return Math.max(0, Math.min(learned, activeLevels.getOrDefault(skillId, Integer.MAX_VALUE)));
     }
 
     /** 设置生效等级（0 = 完全不生效，可低于已学等级） */
     public void setActiveLevel(String skillId, int level) {
-        activeLevels.put(skillId, Math.max(0, Math.min(getLearnedPoints(skillId), level)));
+        activeLevels.put(skillId, Math.max(0, Math.min(getRawLearnedPoints(skillId), level)));
     }
 
     public Map<String, Integer> getActiveLevels() {
@@ -612,6 +734,9 @@ public class PlayerSkillRecord {
 
     /** 技能是否启用（默认启用） */
     public boolean isEnabled(String skillId) {
+        if (org.zifeng.skilltree.skill.SkillGate.isSuppressed(owner, skillId)) {
+            return false;
+        }
         return toggles.getOrDefault(skillId, Boolean.TRUE);
     }
 
@@ -706,7 +831,13 @@ public class PlayerSkillRecord {
         if (skillId == null || skillId.isBlank()) {
             return false;
         }
-        int current = getLearnedPoints(skillId);
+        if (org.zifeng.skilltree.skill.SkillGate.isBlockedForLearning(owner, skillId)) {
+            return false;
+        }
+        int current = getRawLearnedPoints(skillId);
+        if (current >= Skills.GLOBAL_MAX_SKILL_LEVEL) {
+            return false;
+        }
         Skills.SkillType type = Skills.getType(skillId);
         if (type == Skills.SkillType.BASE) {
             return current < Skills.BASE_MAX_POINTS;
@@ -741,49 +872,9 @@ public class PlayerSkillRecord {
         return true;
     }
 
-    /** 下一级需要的技能点数：基础 1 / 增幅 2 / 终极 1 / 光环按消耗公式 / 宇宙的青睐 1000 / 夜视·饱食 100（数值走 Config） */
+    /** 下一级需要的技能点数：统一由 Skills.getCostAtLevel 的阶梯价格计算（2026-12-20 最终数值平衡）。 */
     public double getNextCost(String skillId) {
-        if (Skills.ULT_FAVOR.equals(skillId)) {
-            return Skills.ultFavorCost();
-        }
-        if (Skills.NIGHT_VISION.equals(skillId) || Skills.SATURATION.equals(skillId)) {
-            return Skills.minorUltCost();
-        }
-        if (Skills.AURA_MAGNET.equals(skillId)) {
-            return org.zifeng.skilltree.Config.MAGNET_COST.get(); // 磁力光环：一次性解锁
-        }
-        if (Skills.AURA_LOCK.equals(skillId)) {
-            return org.zifeng.skilltree.Config.LOCK_COST.get(); // 光环锁定：一次性解锁
-        }
-        if (Skills.AURA_VOID.equals(skillId)) {
-            return org.zifeng.skilltree.Config.VOID_AURA_COST.get(); // 杀戮光环·虚空之矛：一次性解锁
-        }
-        Skills.SkillType type = Skills.getType(skillId);
-        if (type == Skills.SkillType.GLOBAL) {
-            return Skills.getGlobalCost(skillId, getLearnedPoints(skillId)); // 寰宇法则：时之环/晴空环 100；无限回路阶梯
-        }
-        if (type == Skills.SkillType.AURA) {
-            return Skills.getAuraCost(skillId, getLearnedPoints(skillId));
-        }
-        if (type == Skills.SkillType.BASE) {
-            return Skills.getBaseCostAtLevel(getLearnedPoints(skillId)); // 线性：第 n 级消耗 = n
-        }
-        if (type == Skills.SkillType.AMPLIFY) {
-            return Skills.getAmplifyCostAtLevel(getLearnedPoints(skillId)); // 线性：第 n 级消耗 = 2n
-        }
-        if (type == Skills.SkillType.MAGIC) {
-            return Skills.getMagicCostAtLevel(skillId, getLearnedPoints(skillId)); // 线性：默认第 n 级 = 2n，吟唱缩减 = 5n
-        }
-        if (type == Skills.SkillType.MACHINE) {
-            return Skills.getMachineCost(skillId); // 机械共鸣：一次性（机械之星 1000 / 其余 5000）
-        }
-        if (type == Skills.SkillType.GIFT) {
-            return Skills.getGiftCost(skillId, getLearnedPoints(skillId)); // 子枫的馈赠：时间系列 0 / 洗礼 10-10000 / 增幅指数
-        }
-        if (type == Skills.SkillType.FISHING) {
-            return Skills.getFishingCost(skillId, getLearnedPoints(skillId)); // 垂钓：二次曲线 / 一次性（2026-10-03）
-        }
-        return Skills.getUltimateLevelCost(skillId, getLearnedPoints(skillId)); // 终极节点（单次或节点类阶梯递增）
+        return Skills.getCostAtLevel(skillId, getRawLearnedPoints(skillId));
     }
 
     /**
@@ -843,12 +934,12 @@ public class PlayerSkillRecord {
 
     /** 单技能已投入总消耗（对外公开，供单技能重置包使用） */
     public double totalSpentOf(String skillId) {
-        return totalSpent(skillId, getLearnedPoints(skillId));
+        return totalSpent(skillId, getRawLearnedPoints(skillId));
     }
 
     /** 重置单个技能：返还该技能消耗 × 返还率，移除该技能的已学/开关/生效等级。返回返还点数。 */
     public double resetSkill(String skillId) {
-        int points = getLearnedPoints(skillId);
+        int points = getRawLearnedPoints(skillId);
         if (points <= 0) {
             return 0;
         }
@@ -862,84 +953,16 @@ public class PlayerSkillRecord {
         return refund;
     }
 
-    /** 某技能已投入 points 点的总消耗（与 getNextCost 的消耗规则一致，含递增光环） */
-    private static double totalSpent(String skillId, int points) {        if (points <= 0) {
+    /** 某技能已投入 points 点的总消耗（与 getNextCost 的实际扣点规则一致）。 */
+    private static double totalSpent(String skillId, int points) {
+        if (points <= 0) {
             return 0;
         }
-        if (Skills.ULT_FAVOR.equals(skillId)) {
-            return Skills.ultFavorCost();
+        double total = 0;
+        for (int i = 0; i < points; i++) {
+            total += Skills.getCostAtLevel(skillId, i);
         }
-        if (Skills.NIGHT_VISION.equals(skillId) || Skills.SATURATION.equals(skillId)) {
-            return Skills.minorUltCost();
-        }
-        if (Skills.AURA_MAGNET.equals(skillId)) {
-            return org.zifeng.skilltree.Config.MAGNET_COST.get();
-        }
-        if (Skills.AURA_LOCK.equals(skillId)) {
-            return org.zifeng.skilltree.Config.LOCK_COST.get();
-        }
-        if (Skills.AURA_VOID.equals(skillId)) {
-            return org.zifeng.skilltree.Config.VOID_AURA_COST.get();
-        }
-        return switch (Skills.getType(skillId)) {
-            case BASE -> { // 线性消耗累加：1+2+3+...+n（double 防 64 位溢出，2026-08-12 统一）
-                double total = 0;
-                for (int i = 0; i < points; i++) {
-                    total += Skills.getBaseCostAtLevel(i);
-                }
-                yield total;
-            }
-            case AMPLIFY -> { // 线性消耗累加：2+4+6+...+2n（double 防 64 位溢出）
-                double total = 0;
-                for (int i = 0; i < points; i++) {
-                    total += Skills.getAmplifyCostAtLevel(i);
-                }
-                yield total;
-            }
-            case MAGIC -> { // 线性消耗累加（默认 +2/级；吟唱缩减 +5/级，double 防 64 位溢出）
-                double total = 0;
-                for (int i = 0; i < points; i++) {
-                    total += Skills.getMagicCostAtLevel(skillId, i);
-                }
-                yield total;
-            }
-            case MACHINE -> (double) Skills.getMachineCost(skillId) * points; // 机械共鸣：一次性固定消耗（单级）
-            case ULTIMATE, SPECIAL -> { // 单次解锁或节点类阶梯递增（逐级累加 double，与学习时实际扣除一致；SPECIAL 复用终极成本）
-                double total = 0;
-                for (int i = 0; i < points; i++) {
-                    total += Skills.getUltimateLevelCost(skillId, i);
-                }
-                yield total;
-            }
-            case AURA -> { // 64 位累加（double 防 long 溢出：1.05^1000 远超 Long.MAX）
-                double total = 0;
-                for (int i = 0; i < points; i++) {
-                    total += Skills.getAuraCost(skillId, i);
-                }
-                yield total;
-            }
-            case GLOBAL -> { // 寰宇法则：时之环/晴空环固定 100；无限回路阶梯 200/500/1000/2000
-                double total = 0;
-                for (int i = 0; i < points; i++) {
-                    total += Skills.getGlobalCost(skillId, i);
-                }
-                yield total;
-            }
-            case GIFT -> { // 子枫的馈赠：逐级累加（时间系列 0；洗礼 10/1000/10000；增幅 1000×1.5^n）
-                double total = 0;
-                for (int i = 0; i < points; i++) {
-                    total += Skills.getGiftCost(skillId, i);
-                }
-                yield total;
-            }
-            case FISHING -> { // 垂钓（2026-10-03）：逐级累加（二次曲线 / 一次性）
-                double total = 0;
-                for (int i = 0; i < points; i++) {
-                    total += Skills.getFishingCost(skillId, i);
-                }
-                yield total;
-            }
-        };
+        return total;
     }
 
     public CompoundTag save() {
@@ -947,6 +970,15 @@ public class PlayerSkillRecord {
         // 26.1.2：CompoundTag.putUUID 已移除 → 用 UUIDUtil 的 int[4] 表示（与 MC 自身 NBT 写法一致）
         tag.putIntArray("Owner", UUIDUtil.uuidToIntArray(owner));
         tag.putDouble("SkillPoints", skillPoints);
+        tag.putInt("TrialCoins", trialCoins);
+        ListTag shopList = new ListTag();
+        for (Map.Entry<String, Integer> entry : shopPurchases.entrySet()) {
+            CompoundTag shopTag = new CompoundTag();
+            shopTag.putString("Id", entry.getKey());
+            shopTag.putInt("Count", entry.getValue());
+            shopList.add(shopTag);
+        }
+        tag.put("ShopPurchases", shopList);
         ListTag learned = new ListTag();
         for (Map.Entry<String, Integer> entry : learnedSkills.entrySet()) {
             CompoundTag skillTag = new CompoundTag();
@@ -1099,6 +1131,17 @@ public class PlayerSkillRecord {
         final int sanityCap = 100_000;
         record.skillPoints = Math.max(0.0,
                 tag.get("SkillPoints") instanceof DoubleTag ? tag.getDoubleOr("SkillPoints", 0.0) : tag.getIntOr("SkillPoints", 0));
+        record.trialCoins = Math.max(0, tag.getIntOr("TrialCoins", 0));
+        if (tag.get("ShopPurchases") instanceof ListTag) {
+            ListTag shopList = tag.getListOrEmpty("ShopPurchases");
+            for (int i = 0; i < shopList.size(); i++) {
+                CompoundTag shopTag = shopList.getCompoundOrEmpty(i);
+                String id = shopTag.getStringOr("Id", "");
+                if (!id.isBlank()) {
+                    record.shopPurchases.put(id, Math.max(0, shopTag.getIntOr("Count", 0)));
+                }
+            }
+        }
         if (tag.get("LearnedSkills") instanceof ListTag) {
             ListTag learned = tag.getListOrEmpty("LearnedSkills");
             for (int i = 0; i < learned.size(); i++) {
@@ -1149,7 +1192,7 @@ public class PlayerSkillRecord {
                 if (!id.isBlank()) {
                     // 生效等级不得超过已学点数（与 setActiveLevel 的既有规则保持一致）
                     record.activeLevels.put(id,
-                            Math.max(0, Math.min(activeTag.getIntOr("Level", 0), record.getLearnedPoints(id))));
+                            Math.max(0, Math.min(activeTag.getIntOr("Level", 0), record.getRawLearnedPoints(id))));
                 }
             }
         }
@@ -1262,6 +1305,12 @@ public class PlayerSkillRecord {
                         zt.getIntOr("BX", 0), zt.getIntOr("BY", 0), zt.getIntOr("BZ", 0)));
             }
         }
+        // 2026-12-20：顺序很重要——
+        //   1) 先按已知的“是否已压缩”处理删除的 BODY，避免 ÷10 后再误按新消耗退款；
+        //   2) 再做等级压缩迁移（旧 1000→100）；
+        //   3) 再做全局 100 级硬上限（例如未受压缩的 loot_bomb 旧 1000 级）；
+        //   4) 最后处理其他已合并/移除技能（它们不可被压缩）。
+        record.refundLegacyBodyBeforeCompression(tag.getBooleanOr("LvCompressed", false));
         // ══════════ 等级压缩迁移（2026-09-14）══════════
         // 原 1000 级 / 500 级上限的技能被压缩 10 倍，每级效果相应 ×10（见 SkillEffects.effLevel），
         // **总效果不变**。旧存档的已学等级必须同步 ÷10，否则会出现"效果凭空 ×10"或"等级超过新上限"。
@@ -1272,6 +1321,7 @@ public class PlayerSkillRecord {
                 if (old > 0 && Skills.isLevelCompressed(id)) {
                     record.learnedSkills.put(id,
                             Math.max(1, (int) Math.round(old / (double) Skills.LEVEL_COMPRESSION)));
+                    record.loadMigrationPending = true;
                 }
             }
             for (String id : new java.util.ArrayList<>(record.activeLevels.keySet())) {
@@ -1279,9 +1329,13 @@ public class PlayerSkillRecord {
                 if (old > 0 && Skills.isLevelCompressed(id)) {
                     record.activeLevels.put(id,
                             Math.max(1, (int) Math.round(old / (double) Skills.LEVEL_COMPRESSION)));
+                    record.loadMigrationPending = true;
                 }
             }
         }
+        // 2026-12-20：全局等级硬上限 100。必须放在等级压缩之后，避免把旧 1000 级基础技能
+        // 先按 100 级退点、再被 ÷10 压缩（双重损失）。旧低上限技能（如馈赠增幅 6-9 级）不改动。
+        record.enforceGlobalLevelCapOnLoad();
         // ══════════ 技能合并退点迁移（★ 2026-09-30）══════════
         // 「猎魂丰收」(mob_drop) 与「生物掉落·共鸣」(machine_mob_drop) 已合并进「战利品大爆发」(loot_bomb)。
         // 旧存档里这两个技能的点数按【100% 原额】退还到技能点池
@@ -1304,6 +1358,7 @@ public class PlayerSkillRecord {
             record.toggles.remove(removedId);
             record.activeLevels.remove(removedId);
             record.auraTargetModes.remove(removedId);
+            record.loadMigrationPending = true;
         }
         return record;
     }

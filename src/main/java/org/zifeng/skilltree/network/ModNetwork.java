@@ -30,6 +30,17 @@ public class ModNetwork {
         registrar.playToServer(ResetSkillC2SPacket.TYPE, ResetSkillC2SPacket.STREAM_CODEC, ResetSkillC2SPacket::handle);
         registrar.playToServer(ConverterUnlimitedC2SPacket.TYPE, ConverterUnlimitedC2SPacket.STREAM_CODEC, ConverterUnlimitedC2SPacket::handle);
         registrar.playToServer(ConverterRateC2SPacket.TYPE, ConverterRateC2SPacket.STREAM_CODEC, ConverterRateC2SPacket::handle);
+        registrar.playToServer(StarBeaconActionC2SPacket.TYPE, StarBeaconActionC2SPacket.STREAM_CODEC, StarBeaconActionC2SPacket::handle);
+        registrar.playToServer(TrialGateStartC2SPacket.TYPE, TrialGateStartC2SPacket.STREAM_CODEC, TrialGateStartC2SPacket::handle);
+        registrar.playToClient(TrialStateS2CPacket.TYPE, TrialStateS2CPacket.STREAM_CODEC, TrialStateS2CPacket::handle);
+        // 试炼 Boss 特效投射物（2026-12-20 第四轮）：每次发射一条事件包，客户端本地插值
+        registrar.playToClient(BossProjectileLaunchS2CPacket.TYPE, BossProjectileLaunchS2CPacket.STREAM_CODEC, BossProjectileLaunchS2CPacket::handle);
+        // 试炼 Boss 空中瞬移流光（2026-12-20 追加反馈）：只发起点/终点事件，由客户端本地绘制
+        registrar.playToClient(BossTeleportFxS2CPacket.TYPE, BossTeleportFxS2CPacket.STREAM_CODEC, BossTeleportFxS2CPacket::handle);
+        registrar.playToClient(TrialCoinS2CPacket.TYPE, TrialCoinS2CPacket.STREAM_CODEC, TrialCoinS2CPacket::handle);
+        registrar.playToClient(ShopCatalogS2CPacket.TYPE, ShopCatalogS2CPacket.STREAM_CODEC, ShopCatalogS2CPacket::handle);
+        registrar.playToServer(ShopPurchaseC2SPacket.TYPE, ShopPurchaseC2SPacket.STREAM_CODEC, ShopPurchaseC2SPacket::handle);
+        registrar.playToClient(ShopPurchaseResultS2CPacket.TYPE, ShopPurchaseResultS2CPacket.STREAM_CODEC, ShopPurchaseResultS2CPacket::handle);
         registrar.playToServer(WeatherModeC2SPacket.TYPE, WeatherModeC2SPacket.STREAM_CODEC, WeatherModeC2SPacket::handle);
         registrar.playToServer(StickToolC2SPacket.TYPE, StickToolC2SPacket.STREAM_CODEC, StickToolC2SPacket::handle); // 木棍工具层（2026-09-08）
         registrar.playToServer(TreasureFilterC2SPacket.TYPE, TreasureFilterC2SPacket.STREAM_CODEC, TreasureFilterC2SPacket::handle); // 寻宝大师·已开容器过滤（2026-10-11）

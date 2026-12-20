@@ -1,0 +1,12 @@
+{
+  "variants": {
+    "center=true,facing=north": { "model": "zifeng_s_custom_skill_tree:block/trial_gate_center" },
+    "center=true,facing=east": { "model": "zifeng_s_custom_skill_tree:block/trial_gate_center" },
+    "center=true,facing=south": { "model": "zifeng_s_custom_skill_tree:block/trial_gate_center" },
+    "center=true,facing=west": { "model": "zifeng_s_custom_skill_tree:block/trial_gate_center" },
+    "center=false,facing=north": { "model": "zifeng_s_custom_skill_tree:block/trial_gate_part" },
+    "center=false,facing=east": { "model": "zifeng_s_custom_skill_tree:block/trial_gate_part" },
+    "center=false,facing=south": { "model": "zifeng_s_custom_skill_tree:block/trial_gate_part" },
+    "center=false,facing=west": { "model": "zifeng_s_custom_skill_tree:block/trial_gate_part" }
+  }
+}

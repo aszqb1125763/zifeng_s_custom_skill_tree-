@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "zifeng_s_custom_skill_tree:item/trial_blade"
+  }
+}

@@ -31,6 +31,9 @@ public record SetSkillLevelC2SPacket(String skillId, int level) implements Custo
     public static void handle(SetSkillLevelC2SPacket packet, IPayloadContext ctx) {
         ctx.enqueueWork(() -> {
             if (ctx.flow().isServerbound() && ctx.player() instanceof ServerPlayer player) {
+                if (org.zifeng.skilltree.skill.SkillGate.isInTrial(player.getUUID())) {
+                    return;
+                }
                 if (!Skills.ALL_SKILLS.contains(packet.skillId())) {
                     return;
                 }                // ⚠️ 2026-09-20 修复：修改寰宇法则技能的「生效等级」同样会改全服状态

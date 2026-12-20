@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "zifeng_s_custom_skill_tree:block/trial_gate_part_top",
+    "top": "zifeng_s_custom_skill_tree:block/trial_gate_part_top",
+    "side": "zifeng_s_custom_skill_tree:block/trial_gate_side",
+    "bottom": "zifeng_s_custom_skill_tree:block/trial_gate_bottom"
+  },
+  "elements": [
+    {
+      "from": [0, 0, 0],
+      "to": [16, 8, 16],
+      "faces": {
+        "down": { "texture": "#bottom", "cullface": "down" },
+        "up": { "texture": "#top", "cullface": "up" },
+        "north": { "texture": "#side", "cullface": "north" },
+        "south": { "texture": "#side", "cullface": "south" },
+        "west": { "texture": "#side", "cullface": "west" },
+        "east": { "texture": "#side", "cullface": "east" }
+      }
+    }
+  ]
+}

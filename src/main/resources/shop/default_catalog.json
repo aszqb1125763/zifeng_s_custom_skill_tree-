@@ -1,0 +1,48 @@
+{
+  "items": [
+    {
+      "productId": "stardust_flask",
+      "item": "zifeng_s_custom_skill_tree:stardust_flask",
+      "count": 1,
+      "price": 30,
+      "displayName": "item.zifeng_s_custom_skill_tree.stardust_flask",
+      "description": "shop.zifeng_s_custom_skill_tree.stardust_flask.desc",
+      "category": "consumable",
+      "enabled": true,
+      "perPlayerLimit": 0
+    },
+    {
+      "productId": "trial_blade",
+      "item": "zifeng_s_custom_skill_tree:trial_blade",
+      "count": 1,
+      "price": 600,
+      "displayName": "item.zifeng_s_custom_skill_tree.trial_blade",
+      "description": "shop.zifeng_s_custom_skill_tree.trial_blade.desc",
+      "category": "weapon",
+      "enabled": true,
+      "perPlayerLimit": 0
+    },
+    {
+      "productId": "starlight_ring",
+      "item": "zifeng_s_custom_skill_tree:starlight_ring",
+      "count": 1,
+      "price": 300,
+      "displayName": "item.zifeng_s_custom_skill_tree.starlight_ring",
+      "description": "shop.zifeng_s_custom_skill_tree.starlight_ring.desc",
+      "category": "accessory",
+      "enabled": true,
+      "perPlayerLimit": 1
+    },
+    {
+      "productId": "echo_amulet",
+      "item": "zifeng_s_custom_skill_tree:echo_amulet",
+      "count": 1,
+      "price": 450,
+      "displayName": "item.zifeng_s_custom_skill_tree.echo_amulet",
+      "description": "shop.zifeng_s_custom_skill_tree.echo_amulet.desc",
+      "category": "accessory",
+      "enabled": true,
+      "perPlayerLimit": 1
+    }
+  ]
+}

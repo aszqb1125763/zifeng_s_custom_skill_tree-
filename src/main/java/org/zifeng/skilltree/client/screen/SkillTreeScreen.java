@@ -1164,7 +1164,9 @@ public class SkillTreeScreen extends Screen {
             return;
         }
         headerCacheFrame = frameStamp;
-        cachedHeaderText = t("status_skill_point") + String.format("%.1f", Math.max(0, skillPoints));
+        cachedHeaderText = t("status_skill_point") + String.format("%.1f", Math.max(0, skillPoints))
+                + "    " + t("status_trial_coin")
+                + org.zifeng.skilltree.client.ClientTrialCoinState.getBalance();
         cachedHeaderMaxWidth = lw(cachedHeaderText);
         // ★ 2026-09-19：标题行现在是「分区框 1」内的一行普通文字（去掉原先那圈独立圆角小框）
         int x = frameLeft() + FRAME_LINE + FRAME_PAD_X + 2;
@@ -1443,6 +1445,11 @@ public class SkillTreeScreen extends Screen {
      * @see org.zifeng.skilltree.compat.ModDependencies
      */
     private boolean isSkillVisible(String skillId) {
+        if (org.zifeng.skilltree.skill.SkillGate.isDisabledByAuthor(skillId)
+                && learnedSkills.getOrDefault(skillId, 0) <= 0) {
+            // 作者可选：隐藏（默认）或在技能树中显示但锁定不可学；已学过的始终保留，方便看到/重置并退点。
+            return !org.zifeng.skilltree.Config.HIDE_DISABLED_SKILLS.get();
+        }
         return !org.zifeng.skilltree.compat.ModDependencies.isMissing(skillId)
                 || learnedSkills.getOrDefault(skillId, 0) > 0;
     }
@@ -2046,7 +2053,7 @@ public class SkillTreeScreen extends Screen {
      * <p>另注：{@code ScreenRectangle} 是在 push 时立刻按当时 pose 算好并<b>存下来</b>的，
      * 之后再 {@code translate} 也不会改变已建立的裁剪框 —— 正是「滚动内容被固定在视口内」所需。
      */
-    private void enableScissorLayout(GuiGraphicsExtractor guiGraphics, int x1, int y1, int x2, int y2) {
+    void enableScissorLayout(GuiGraphicsExtractor guiGraphics, int x1, int y1, int x2, int y2) {
         guiGraphics.enableScissor(x1, y1, x2, y2);
     }
 
@@ -2477,7 +2484,7 @@ public class SkillTreeScreen extends Screen {
         //   与 drawAutoBoxRect 的框、contains 的命中均出自这一个值。
         //   用户曾报「窗口变小后右下角三按钮文字超出」——根因就是这里用了 font.width（屏幕基准）。
         return autoBoxW(BOTTOM_BTN_PAD_X, BOTTOM_BTN_MIN_W,
-                t("settings_btn"), t("hud_adjust"), t("panel_btn_open"));
+                t("shop_btn"), t("settings_btn"), t("hud_adjust"), t("panel_btn_open"));
     }
 
     /** 属性面板按钮（右下角，右侧） */
@@ -2507,6 +2514,11 @@ public class SkillTreeScreen extends Screen {
         return hudBtnX() - BOTTOM_BTN_GAP - bottomBtnW();
     }
 
+    /** 商店按钮（设置按钮左边，目标 8）。 */
+    private int shopBtnX() {
+        return settingsBtnX() - BOTTOM_BTN_GAP - bottomBtnW();
+    }
+
     private int settingsBtnY() {
         return hudBtnY();
     }
@@ -2526,6 +2538,8 @@ public class SkillTreeScreen extends Screen {
         boolean panelOpen = activeSubScreen instanceof AttributePanelSubScreen;
         boolean hudOpen = activeSubScreen instanceof HudAdjustSubScreen;
         boolean settingsOpen = activeSubScreen instanceof SettingsSubScreen;
+        boolean shopOpen = activeSubScreen instanceof TrialShopSubScreen;
+        drawBottomButton(guiGraphics, shopBtnX(), settingsBtnY(), t("shop_btn"), shopOpen);
         drawBottomButton(guiGraphics, settingsBtnX(), settingsBtnY(), t("settings_btn"), settingsOpen);
         drawBottomButton(guiGraphics, hudBtnX(), hudBtnY(), t("hud_adjust"), hudOpen);
         drawBottomButton(guiGraphics, panelToggleX(), panelToggleY(), t("panel_btn_open"), panelOpen);
@@ -2769,6 +2783,16 @@ public class SkillTreeScreen extends Screen {
             lines.add(new TooltipLine(Component.translatable(
                     "ui.zifeng_s_custom_skill_tree.dep_missing", missingMod).getString(), 0xFFFF5555, 0.95F));
         }
+        if (org.zifeng.skilltree.skill.SkillGate.isDisabledByAuthor(skillId)) {
+            lines.add(new TooltipLine(Component.translatable(
+                    "ui.zifeng_s_custom_skill_tree.pack_disabled").getString(), 0xFFFF5555, 0.95F));
+        }
+        org.zifeng.skilltree.skill.SkillPointSource giftSource =
+                org.zifeng.skilltree.skill.SkillPointSource.fromGiftSkill(skillId);
+        if (giftSource != null && !giftSource.isEnabled()) {
+            lines.add(new TooltipLine(Component.translatable(
+                    "ui.zifeng_s_custom_skill_tree.source_disabled_gift").getString(), 0xFFFF5555, 0.95F));
+        }
 
         // 5. 前置需求（金色标题 + 绿/红状态 + ★ 所属类别）
         //   ★ 2026-09-20 用户要求：「前置里没有增加对应技能的前置分类提示」——
@@ -2839,6 +2863,14 @@ public class SkillTreeScreen extends Screen {
      * 故原「已学 X/Y 级 ·」前缀与「点数不足（需 X 点）」整句已移除。
      */
     private String buildStatusText(String skillId, Skills.SkillType type, int points, boolean enabled) {
+        if (org.zifeng.skilltree.skill.SkillGate.isDisabledByAuthor(skillId)) {
+            return t("status_pack_disabled");
+        }
+        org.zifeng.skilltree.skill.SkillPointSource giftSource =
+                org.zifeng.skilltree.skill.SkillPointSource.fromGiftSkill(skillId);
+        if (giftSource != null && !giftSource.isEnabled()) {
+            return t("status_source_disabled_gift");
+        }
         // ★ 2026-10-13：已学过、但依赖模组当前缺失 → 优先说明「暂不生效」。
         //   否则玩家会照着下面的「右键开关 · 滚轮调级」去操作，然后发现效果毫无变化。
         if (points > 0 && missingModName(skillId) != null) {
@@ -3654,13 +3686,13 @@ public class SkillTreeScreen extends Screen {
             costText = t(org.zifeng.skilltree.client.StickToolModes.lineLang(toolMode));
         } else if (type == Skills.SkillType.AURA) {
             if (Skills.AURA_MAGNET.equals(skillId)) {
-                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + (long) (double) org.zifeng.skilltree.Config.MAGNET_COST.get() + t("btn_pt");
+                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + (long) nextCost + t("btn_pt");
             } else if (Skills.AURA_LOCK.equals(skillId)) {
-                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + (long) (double) org.zifeng.skilltree.Config.LOCK_COST.get() + t("btn_pt");
+                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + (long) nextCost + t("btn_pt");
             } else {
                 long total = 0;
                 for (int i = 0; i < points; i++) {
-                    total += Skills.getAuraCost(skillId, i);
+                    total += (long) Skills.getCostAtLevel(skillId, i);
                 }
                 // 有等级的光环（伤害/速度/治愈）：显示生效:X/Y（与基础技能一致，滚轮可调）
                 if (Skills.getAuraMaxPoints(skillId) > 1) {
@@ -3673,40 +3705,35 @@ public class SkillTreeScreen extends Screen {
             // 寰宇法则：时之环/晴空环单级；无限回路 4 级（生效:X/Y + 下一级）
             if (Skills.getGlobalMaxPoints(skillId) > 1) {
                 costText = points > 0
-                        ? t("btn_active") + ":" + activeLevel + "/" + points + " " + t("btn_next") + ":" + fmtCost(Skills.getGlobalCost(skillId, points)) + t("btn_pt")
-                        : t("btn_need") + fmtCost(Skills.getGlobalCost(skillId, 0)) + t("btn_pt");
+                        ? t("btn_active") + ":" + activeLevel + "/" + points + " " + t("btn_next") + ":" + fmtCost(nextCost) + t("btn_pt")
+                        : t("btn_need") + fmtCost(nextCost) + t("btn_pt");
             } else {
-                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + fmtCost(Skills.getGlobalCost(skillId, 0)) + t("btn_pt");
+                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + fmtCost(nextCost) + t("btn_pt");
             }
         } else if (type == Skills.SkillType.BASE || type == Skills.SkillType.AMPLIFY || type == Skills.SkillType.MAGIC) {
             // 生效等级（滚轮可调，实时显示）+ 下一级真实消耗（线性增长：基础 +1/级、增幅/魔法 +2/级）
-            double unitCost = switch (type) {
-                case BASE -> Skills.getBaseCostAtLevel(points);
-                case AMPLIFY -> Skills.getAmplifyCostAtLevel(points);
-                case MAGIC -> Skills.getMagicCostAtLevel(skillId, points);
-                default -> 0;
-            };
+            double unitCost = nextCost;
             costText = t("btn_active") + ":" + activeLevel + "/" + points + " " + t("btn_next") + ":" + fmtCost(unitCost) + t("btn_pt");
         } else if (type == Skills.SkillType.ULTIMATE || type == Skills.SkillType.SPECIAL) {
             // 终极节点：单次解锁消耗（浴血/金身/涅槃=500，死神=1000，全能精通=5000，宇宙的青睐=1000，夜视/饱食=100）
             // 多级终极（节点类）：村庄英雄10点/级、接触距离1点/级、发光1点，显示已耗+下一级
             // ⚠️ SPECIAL（特殊被动）：同终极成本体系（从终极列拆出）
             if (Skills.ULT_FAVOR.equals(skillId)) {
-                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + Skills.ultFavorCost() + t("btn_pt");
+                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + fmtCost(nextCost) + t("btn_pt");
             } else if (Skills.NIGHT_VISION.equals(skillId) || Skills.SATURATION.equals(skillId)) {
-                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + Skills.minorUltCost() + t("btn_pt");
+                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + fmtCost(nextCost) + t("btn_pt");
             } else if (Skills.getUltimateMaxPoints(skillId) > 1) {
                 // 多级终极（节点类，阶梯递增消耗，可滚轮调生效等级）：生效:X/Y + 下一级（与基础技能一致）
-                double unitCost = Skills.getUltimateLevelCost(skillId, points);
+                double unitCost = nextCost;
                 costText = points > 0
                         ? t("btn_active") + ":" + activeLevel + "/" + points + " " + t("btn_next") + ":" + fmtCost(unitCost) + t("btn_pt")
                         : t("btn_need") + fmtCost(unitCost) + t("btn_pt");
             } else {
-                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + Skills.ultimateCost(skillId) + t("btn_pt");
+                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + fmtCost(nextCost) + t("btn_pt");
             }
         } else if (type == Skills.SkillType.MACHINE) {
             // 机械共鸣：单级解锁（机械之星 1000 / 其余共鸣 5000）
-            costText = points > 0 ? t("btn_unlocked") : t("btn_need") + (long) Skills.getMachineCost(skillId) + t("btn_pt");
+            costText = points > 0 ? t("btn_unlocked") : t("btn_need") + (long) nextCost + t("btn_pt");
         } else if (type == Skills.SkillType.GIFT) {
             // 子枫的馈赠：时间系列=按游戏时长激活（0点）；洗礼=阶梯消耗；增幅=指数消耗
             if (Skills.GIFT_TIME_BAPTISM.equals(skillId)
@@ -3717,21 +3744,21 @@ public class SkillTreeScreen extends Screen {
             } else if (points > 0 && points < Skills.getGiftMaxPoints(skillId)) {
                 // 已学未满级：显示下一级消耗（与其他类别技能一致，2026-08-25）
                 costText = t("btn_learned") + points + "/" + Skills.getGiftMaxPoints(skillId)
-                        + " " + t("btn_next") + ":" + fmtCost(Skills.getGiftCost(skillId, points)) + t("btn_pt");
+                        + " " + t("btn_next") + ":" + fmtCost(nextCost) + t("btn_pt");
             } else if (points > 0) {
                 costText = t("btn_maxed") + " " + points + "/" + Skills.getGiftMaxPoints(skillId);
             } else {
-                costText = t("btn_need") + fmtCost(Skills.getGiftCost(skillId, points)) + t("btn_pt");
+                costText = t("btn_need") + fmtCost(nextCost) + t("btn_pt");
             }
         } else if (type == Skills.SkillType.FISHING) {
             // 垂钓（2026-10-03）：多级（急流/海神/满仓）显示生效级 + 下一级；其余一次性显示需求点数
             if (Skills.getFishingMaxPoints(skillId) > 1) {
-                double unitCost = Skills.getFishingCost(skillId, points);
+                double unitCost = nextCost;
                 costText = points > 0
                         ? t("btn_active") + ":" + activeLevel + "/" + points + " " + t("btn_next") + ":" + fmtCost(unitCost) + t("btn_pt")
                         : t("btn_need") + fmtCost(unitCost) + t("btn_pt");
             } else {
-                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + fmtCost(Skills.getFishingCost(skillId, 0)) + t("btn_pt");
+                costText = points > 0 ? t("btn_unlocked") : t("btn_need") + fmtCost(nextCost) + t("btn_pt");
             }
         } else {
             costText = points + t("unit_lv");
@@ -3891,8 +3918,12 @@ public class SkillTreeScreen extends Screen {
         if (Skills.isStickTool(skillId)) {
             return false; // 木棍工具占位：不算技能不可学（2026-09-08）
         }
+        if (org.zifeng.skilltree.skill.SkillGate.isDisabledByAuthor(skillId)) {
+            return false;
+        }
         Skills.SkillType type = Skills.getType(skillId);
         int current = learnedSkills.getOrDefault(skillId, 0);
+        if (current >= Skills.GLOBAL_MAX_SKILL_LEVEL) return false;
         if (type == Skills.SkillType.BASE && current >= Skills.BASE_MAX_POINTS) return false;
         if (type == Skills.SkillType.AMPLIFY && current >= Skills.AMPLIFY_MAX_POINTS) return false;
         if (type == Skills.SkillType.ULTIMATE && current >= Skills.getUltimateMaxPoints(skillId)) return false;
@@ -4019,7 +4050,10 @@ public class SkillTreeScreen extends Screen {
         // 全能精通：全伤害减免（对所有伤害类型生效，含真伤/混沌/指令）
         boolean masterOn = rec.getLearnedPoints(Skills.ULT_MASTER) > 0 && rec.isEnabled(Skills.ULT_MASTER);
         if (masterOn) {
-            addRow(rows, t("panel_all_reduce"), org.zifeng.skilltree.Config.MASTER_DAMAGE_REDUCTION.get() * 100, "%.0f%%");
+            double masterReduction = org.zifeng.skilltree.combat.FinalCombat.isFinalDefense(rec)
+                    ? 1.0
+                    : org.zifeng.skilltree.combat.FinalCombat.masterPartialDamageReduction(rec);
+            addRow(rows, t("panel_all_reduce"), masterReduction * 100, "%.0f%%");
         }
         addRow(rows, t("panel_kb_resist"), attrVal(player, Attributes.KNOCKBACK_RESISTANCE, rec), "%.1f");
         // 耐久减免：未满显示百分比，封顶（100%）显示"工具不毁"
@@ -5317,7 +5351,7 @@ public class SkillTreeScreen extends Screen {
             case Skills.ARMOR_PEN -> addModPct(parts, lv * 0.0015, "⊘");
             case Skills.AMP_ARMOR_PEN -> addModPct(parts, lv * 0.04, "⊘");
             case Skills.ULT_REAPER -> addModPct(parts, Config.REAPER_THRESHOLD.get(), "☠");
-            case Skills.ULT_GOLDEN -> addModFlat(parts, Config.GOLDEN_RESISTANCE_LEVEL.get(), "⛊");
+            case Skills.ULT_GOLDEN -> addModFlat(parts, Math.min(4, Config.GOLDEN_RESISTANCE_LEVEL.get()), "⛊");
             case Skills.ULT_SWEEP -> addModFlat(parts, lv, "⌖");
 
             // ── 防御 / 奥术防护 ──
@@ -5340,7 +5374,28 @@ public class SkillTreeScreen extends Screen {
                     lv * Config.SPELL_DAMPEN_PER_LEVEL.get(), Config.SPELL_DAMPEN_K.get()), "⊜");
             case Skills.SPELL_REFLECT -> addModPct(parts, Config.SPELL_REFLECT_CHANCE.get(), "⇄");
             case Skills.MANA_SIPHON -> addModPct(parts, Config.MANA_SIPHON_RATIO.get(), "❦");
-            case Skills.ULT_MASTER -> addModPct(parts, Config.MASTER_DAMAGE_REDUCTION.get(), "⊞");
+            case Skills.ULT_MASTER -> addModPct(parts,
+                    org.zifeng.skilltree.combat.FinalCombat.isFinalDefense(record)
+                            ? 1.0
+                            : org.zifeng.skilltree.combat.FinalCombat.masterPartialDamageReduction(record),
+                    "⊞");
+            // ── 终局支线（目标 2）──
+            case Skills.PATH_PHYSICAL -> addModPct(parts, lv * Config.PATH_PHYSICAL_DAMAGE_PER_LEVEL.get(), "⚔");
+            case Skills.PATH_MAGIC -> addModPct(parts, lv * Config.PATH_MAGIC_DAMAGE_PER_LEVEL.get(), "✦");
+            case Skills.PATH_TRUE -> addModPct(parts, lv * Config.PATH_TRUE_DAMAGE_PER_LEVEL.get(), "✧");
+            case Skills.PATH_CRIT -> addModPct(parts, lv * Config.PATH_CRIT_DAMAGE_PER_LEVEL.get(), "✸");
+            case Skills.PATH_GUARD_PHYSICAL -> addModPct(parts, Math.min(
+                    Config.PATH_GUARD_MAX_REDUCTION.get(),
+                    lv * Config.PATH_GUARD_PHYSICAL_REDUCTION_PER_LEVEL.get()), "⛊");
+            case Skills.PATH_GUARD_MAGIC -> addModPct(parts, Math.min(
+                    Config.PATH_GUARD_MAX_REDUCTION.get(),
+                    lv * Config.PATH_GUARD_MAGIC_REDUCTION_PER_LEVEL.get()), "⊛");
+            case Skills.PATH_GUARD_TRUE -> addModPct(parts, Math.min(
+                    Config.PATH_GUARD_MAX_REDUCTION.get(),
+                    lv * Config.PATH_GUARD_TRUE_REDUCTION_PER_LEVEL.get()), "◇");
+            case Skills.PATH_GUARD_OTHER -> addModPct(parts, Math.min(
+                    Config.PATH_GUARD_MAX_REDUCTION.get(),
+                    lv * Config.PATH_GUARD_OTHER_REDUCTION_PER_LEVEL.get()), "◎");
             case Skills.UNBREAKABLE ->
                     addModPct(parts, SkillEffects.getToolDurabilityReduction(record), "⛭");
 
@@ -5547,6 +5602,16 @@ public class SkillTreeScreen extends Screen {
             return true;
         }
         // 设置按钮（HUD调整按钮左边，★ 2026-09-21 新增）：优先响应（即使子界面打开，再点可关闭）
+        // 商店按钮（目标 8，设置按钮左边）：优先响应（即使子界面打开，再点可关闭）
+        if (button == 0 && mouseX >= shopBtnX() && mouseX <= shopBtnX() + bottomBtnW()
+                && mouseY >= settingsBtnY() && mouseY <= settingsBtnY() + BOTTOM_BTN_H) {
+            if (activeSubScreen instanceof TrialShopSubScreen) {
+                closeSubScreen();
+            } else {
+                openSubScreen(new TrialShopSubScreen(this));
+            }
+            return true;
+        }
         if (button == 0 && isSettingsPanelHit(mouseX, mouseY)) {
             if (activeSubScreen instanceof SettingsSubScreen) {
                 closeSubScreen();
@@ -5980,25 +6045,7 @@ public class SkillTreeScreen extends Screen {
     }
 
     private double nextCostLocal(String skillId) {
-        if (Skills.ULT_FAVOR.equals(skillId)) return Skills.ultFavorCost();
-        if (Skills.NIGHT_VISION.equals(skillId) || Skills.SATURATION.equals(skillId)) return Skills.minorUltCost();
-        if (Skills.AURA_MAGNET.equals(skillId)) return org.zifeng.skilltree.Config.MAGNET_COST.get();
-        if (Skills.AURA_LOCK.equals(skillId)) return org.zifeng.skilltree.Config.LOCK_COST.get();
-        if (Skills.AURA_VOID.equals(skillId)) return org.zifeng.skilltree.Config.VOID_AURA_COST.get();
-        Skills.SkillType type = Skills.getType(skillId);
-        if (type == Skills.SkillType.GLOBAL) {
-            return Skills.getGlobalCost(skillId, learnedSkills.getOrDefault(skillId, 0)); // 寰宇法则：时之环/晴空环 100；无限回路阶梯
-        }
-        if (type == Skills.SkillType.AURA) {
-            return Skills.getAuraCost(skillId, learnedSkills.getOrDefault(skillId, 0));
-        }
-        if (type == Skills.SkillType.BASE) return Skills.getBaseCostAtLevel(learnedSkills.getOrDefault(skillId, 0)); // 线性 +1/级
-        if (type == Skills.SkillType.AMPLIFY) return Skills.getAmplifyCostAtLevel(learnedSkills.getOrDefault(skillId, 0)); // 线性 +2/级
-        if (type == Skills.SkillType.MAGIC) return Skills.getMagicCostAtLevel(skillId, learnedSkills.getOrDefault(skillId, 0)); // 线性（默认+2/级，吟唱缩减+5/级）
-        if (type == Skills.SkillType.MACHINE) return Skills.getMachineCost(skillId); // 机械共鸣：一次性（机械之星 1000 / 其余 5000）
-        if (type == Skills.SkillType.GIFT) return Skills.getGiftCost(skillId, learnedSkills.getOrDefault(skillId, 0)); // 子枫的馈赠：时间系列 0 / 洗礼阶梯 / 增幅指数
-        if (type == Skills.SkillType.FISHING) return Skills.getFishingCost(skillId, learnedSkills.getOrDefault(skillId, 0)); // 垂钓：二次曲线 / 一次性（2026-10-03）
-        return Skills.getUltimateLevelCost(skillId, learnedSkills.getOrDefault(skillId, 0)); // 终极节点/特殊被动（单次或节点类阶梯递增）
+        return Skills.getCostAtLevel(skillId, learnedSkills.getOrDefault(skillId, 0));
     }
 
     private boolean isShiftHeld() {

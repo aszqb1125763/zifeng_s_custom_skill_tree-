@@ -86,7 +86,8 @@ public final class ArcaneEvents {
     public static boolean isMagicDamage(DamageSource src) {
         return src != null
                 && src.is(DamageTypeTags.BYPASSES_ARMOR)
-                && !src.is(DamageTypeTags.BYPASSES_INVULNERABILITY);
+                && !src.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
+                && !org.zifeng.skilltree.combat.CombatTypes.isTrueDamage(src);
     }
 
     // ══════════════════ 受击侧 ══════════════════
@@ -230,7 +231,7 @@ public final class ArcaneEvents {
     }
 
     /** 清除一个负面效果（返回是否真的清掉了） */
-    private static boolean clearOneHarmful(LivingEntity entity) {
+    public static boolean clearOneHarmful(LivingEntity entity) {
         for (var inst : new ArrayList<>(entity.getActiveEffects())) {
             if (inst.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
                 entity.removeEffect(inst.getEffect());
@@ -294,7 +295,7 @@ public final class ArcaneEvents {
      *
      * <p>带缓存：等级未变直接复用（本方法每 tick 被调用）。
      */
-    private static int purifyInterval(PlayerSkillRecord record) {
+    public static int purifyInterval(PlayerSkillRecord record) {
         final int base = Config.PURIFY_FIELD_INTERVAL.get();
         final int level = record.isEnabled(Skills.PURIFY_FIELD)
                 ? record.getActiveLevel(Skills.PURIFY_FIELD) : 0;

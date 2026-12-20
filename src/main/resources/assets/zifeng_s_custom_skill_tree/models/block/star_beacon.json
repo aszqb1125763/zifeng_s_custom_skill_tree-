@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "down": "zifeng_s_custom_skill_tree:block/star_beacon_bottom",
+    "up": "zifeng_s_custom_skill_tree:block/star_beacon_top",
+    "north": "zifeng_s_custom_skill_tree:block/star_beacon_side",
+    "east": "zifeng_s_custom_skill_tree:block/star_beacon_side",
+    "south": "zifeng_s_custom_skill_tree:block/star_beacon_side",
+    "west": "zifeng_s_custom_skill_tree:block/star_beacon_side",
+    "particle": "zifeng_s_custom_skill_tree:block/star_beacon_top"
+  }
+}

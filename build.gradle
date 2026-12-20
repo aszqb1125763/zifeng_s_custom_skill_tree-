@@ -50,6 +50,21 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
+        // 阶段二隔离验收：独立服务端/客户端目录，绝不触碰正式 run/ 世界。
+        serverTest {
+            server()
+            programArgument '--nogui'
+            gameDirectory = project.file('run-server-test')
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        clientTest {
+            client()
+            gameDirectory = project.file('run-client-test')
+            programArguments.addAll '--quickPlayMultiplayer', '127.0.0.1:25576'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
         // This run config launches GameTestServer and runs all registered gametests, then exits.
         // By default, the server will crash when no gametests are provided.
         // The gametest system is also enabled by default for other run configs under the /test command.
@@ -108,6 +123,9 @@ tasks.withType(JavaCompile).configureEach {
 dependencies {
     // Jade API（compileOnly：仅编译用；运行时未安装 Jade 时插件类不会被加载，绝不崩溃）
     compileOnly "maven.modrinth:jade:26.1.12+neoforge"
+
+    // Curios API (target 7 optional integration): compileOnly; without Curios the items degrade to normal accessories.
+    compileOnly files("libs/curios-neoforge-15.0.1+26.1.2-api.jar")
 
     // Example mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime

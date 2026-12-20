@@ -472,6 +472,14 @@ public class ModKeyBindingEvents {
         while (ModKeyBindings.OPEN_SKILL_TREE.consumeClick()) {
             // 客户端乐观打开技能树界面（空数据），服务端回发数据包后 updateData 填充
             Minecraft mc = Minecraft.getInstance();
+            if (org.zifeng.skilltree.client.ClientTrialState.isInTrial()) {
+                if (mc.player != null) {
+                    org.zifeng.skilltree.client.ClientMessages.display(mc.player,
+                            net.minecraft.network.chat.Component.translatable(
+                                    "chat.zifeng_s_custom_skill_tree.trial_skill_tree_locked"), true);
+                }
+                continue;
+            }
             if (!(mc.screen instanceof SkillTreeScreen)) {
                 mc.setScreen(new SkillTreeScreen(0, Map.of(), Map.of(), Map.of(), true, Map.of()));
             }
