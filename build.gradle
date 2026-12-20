@@ -68,6 +68,20 @@ minecraft {
                 }
             }
         }
+
+        // 阶段二隔离验收：强制使用独立的服务端/客户端目录，绝不触碰正式 run/ 世界。
+        serverTest {
+            parent runs.server
+            workingDirectory project.file('run-server-test')
+            taskName 'runServerTest'
+        }
+
+        clientTest {
+            parent runs.client
+            workingDirectory project.file('run-client-test')
+            args '--quickPlayMultiplayer', '127.0.0.1:25576'
+            taskName 'runClientTest'
+        }
     }
 }
 
@@ -91,13 +105,16 @@ dependencies {
     // ★ 2026-10-11 TaCZ 枪械兼容（compileOnly 本地 jar）：
     //   jar 放在工程的 libs/ 文件夹（不进版本管理）。⚠️ 条件加载 —— 没放 jar 时自动跳过，
     //   不会让正常构建失败（TaCZ 只在 1.20.1 发布，故本兼容仅存在于 1.20.1 工程）。
-    def taczJars = fileTree(dir: 'libs', include: ['*.jar'])
+    //   ⚠️ 2026-12-20：只收录 tacz-*.jar，避免把 libs 下的 Curios jar 误当 TaCZ 依赖。
+    def taczJars = fileTree(dir: 'libs', include: ['tacz-*.jar'])
     if (!taczJars.isEmpty()) {
         compileOnly taczJars
         logger.lifecycle("[zifeng] 已加载 TaCZ 编译依赖: ${taczJars.files*.name}")
     } else {
         logger.lifecycle("[zifeng] 未发现 libs/ 下的 TaCZ jar → 跳过枪械兼容编译")
     }
+    // Curios API（compileOnly：自占槽饰品可选兼容；运行时未安装 Curios 时走普通物品回退，不崩溃）
+    compileOnly files('libs/curios-forge-5.14.1+1.20.1-api.jar')
     // ⚠️ Mixin refmap 处理器：发布 jar（reobf）需要 refmap 把 official 名映射到 srg 名，
     //    否则 @Shadow/@Inject 引用的字段/方法名在 reobf 后找不到 → 崩溃（InvalidMixinException）
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'

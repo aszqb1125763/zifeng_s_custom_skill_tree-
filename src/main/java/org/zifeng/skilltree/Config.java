@@ -68,7 +68,7 @@ public class Config {
      * 当前配置迁移版本：**每当我们修改了某键的默认值、且需要强制覆盖老整合包时 +1**。
      * <p>迁移表见 {@link #migrateConfig()}。
      */
-    public static final int CONFIG_MIGRATION_VERSION = 4;
+    public static final int CONFIG_MIGRATION_VERSION = 8;
 
     // ============ Economy values (hot-reloadable) / 技能树经济数值（可热重载） ============
 
@@ -202,7 +202,7 @@ public class Config {
     /** Node-type multi-level ultimate: cost step-up ratio per level (0.1 = +10%). 终极阶梯比率 */
     public static final ForgeConfigSpec.DoubleValue ULTIMATE_STEP_RATE;
 
-    /** Loot Bomb (=战利品大爆发): drop multiplier cap (level 1 = 1x, linear 1+level; 1000 levels = 1001x; default 1001). 战利品大爆发封顶 */
+    /** Loot Bomb (=战利品大爆发): drop multiplier cap (level 1 = 1x, linear 1+level; 100 levels = 101x; default 101). 战利品大爆发封顶 */
     public static final ForgeConfigSpec.IntValue LOOT_BOMB_MAX_MULTIPLIER;
 
     /** Magnet aura: max items+XP orbs processed per tick (perf guard). 磁力每 tick 上限 */
@@ -240,6 +240,58 @@ public class Config {
 
     /** Golden Body: permanent Fire Resistance level (0 = off). 金身抗火等级 */
     public static final ForgeConfigSpec.IntValue GOLDEN_FIRE_RESISTANCE_LEVEL;
+
+    // ============ 包作者控制（2026-12-20） ============
+    /** 按技能 ID 禁用；留空 = 不按技能禁用。 */
+    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> DISABLED_SKILLS;
+    /** 未学过的作者禁用技能是否隐藏（true = 隐藏，false = 显示但锁定不可学）。 */
+    public static final ForgeConfigSpec.BooleanValue HIDE_DISABLED_SKILLS;
+    /** 技能点来源开关（正常玩家层面）。 */
+    public static final ForgeConfigSpec.BooleanValue SOURCE_CONVERTER;
+    public static final ForgeConfigSpec.BooleanValue SOURCE_GIFT_TIME;
+    public static final ForgeConfigSpec.BooleanValue SOURCE_GIFT_MOVE;
+    public static final ForgeConfigSpec.BooleanValue SOURCE_GIFT_FLY;
+    public static final ForgeConfigSpec.BooleanValue SOURCE_GIFT_MINE;
+    public static final ForgeConfigSpec.BooleanValue SOURCE_GIFT_KILL;
+    public static final ForgeConfigSpec.BooleanValue SOURCE_QUEST_REWARDS;
+    public static final ForgeConfigSpec.BooleanValue SOURCE_TRIAL_REWARD;
+    /** 试炼通关奖励（目标 7/8）：四档技能点与试炼金币；默认值与原固定档位一致。 */
+    public static final ForgeConfigSpec.IntValue TRIAL_SKILL_POINTS_TIER_1;
+    public static final ForgeConfigSpec.IntValue TRIAL_SKILL_POINTS_TIER_2;
+    public static final ForgeConfigSpec.IntValue TRIAL_SKILL_POINTS_TIER_3;
+    public static final ForgeConfigSpec.IntValue TRIAL_SKILL_POINTS_TIER_4;
+    public static final ForgeConfigSpec.IntValue TRIAL_COIN_REWARD_TIER_1;
+    public static final ForgeConfigSpec.IntValue TRIAL_COIN_REWARD_TIER_2;
+    public static final ForgeConfigSpec.IntValue TRIAL_COIN_REWARD_TIER_3;
+    public static final ForgeConfigSpec.IntValue TRIAL_COIN_REWARD_TIER_4;
+
+    // ============ 终局支线数值（2026-12-20，目标 2）============
+    /** 八条 path 支线每级数值；均为主等级 100 的百分比/倍率（小数）。 */
+    public static final ForgeConfigSpec.DoubleValue PATH_PHYSICAL_DAMAGE_PER_LEVEL;
+    public static final ForgeConfigSpec.DoubleValue PATH_MAGIC_DAMAGE_PER_LEVEL;
+    public static final ForgeConfigSpec.DoubleValue PATH_TRUE_DAMAGE_PER_LEVEL;
+    public static final ForgeConfigSpec.DoubleValue PATH_CRIT_DAMAGE_PER_LEVEL;
+    public static final ForgeConfigSpec.DoubleValue PATH_GUARD_PHYSICAL_REDUCTION_PER_LEVEL;
+    public static final ForgeConfigSpec.DoubleValue PATH_GUARD_MAGIC_REDUCTION_PER_LEVEL;
+    public static final ForgeConfigSpec.DoubleValue PATH_GUARD_TRUE_REDUCTION_PER_LEVEL;
+    public static final ForgeConfigSpec.DoubleValue PATH_GUARD_OTHER_REDUCTION_PER_LEVEL;
+    /** 四条防护支线单系减伤硬上限（防止前置阶段出现全类型免疫；仍保留最终真无敌为唯一 100%）。 */
+    public static final ForgeConfigSpec.DoubleValue PATH_GUARD_MAX_REDUCTION;
+    /** 未完成真·秒杀（aura_void 100 + 四攻击支线 100）前的玩家单次输出伤害上限。 */
+    public static final ForgeConfigSpec.DoubleValue PREFINAL_DAMAGE_CAP;
+    /** 全能精通 1~99 级时的全类型减伤封顶（100 级且四护支线满级后才触发真正的 100% 无敌）。 */
+    public static final ForgeConfigSpec.DoubleValue MASTER_PARTIAL_MAX_REDUCTION;
+
+    // ============ 星能信标（2026-12-20，目标 4）============
+    public static final ForgeConfigSpec.IntValue BEACON_ENERGY_CAPACITY;
+    public static final ForgeConfigSpec.IntValue BEACON_MAX_RECEIVE;
+    public static final ForgeConfigSpec.IntValue BEACON_ENERGY_PER_TICK;
+    public static final ForgeConfigSpec.IntValue BEACON_RADIUS_TIER_1;
+    public static final ForgeConfigSpec.IntValue BEACON_RADIUS_TIER_2;
+    public static final ForgeConfigSpec.IntValue BEACON_RADIUS_TIER_3;
+    public static final ForgeConfigSpec.IntValue BEACON_MAX_PER_PLAYER;
+    public static final ForgeConfigSpec.IntValue BEACON_MAX_PER_CHUNK;
+    public static final ForgeConfigSpec.IntValue BEACON_MAX_SCAN_OPERATIONS_PER_TICK;
 
     // ============ New skill values (hot-reloadable) / 新增技能数值（可热重载） ============
 
@@ -528,8 +580,11 @@ public class Config {
                 .comment("Mastery: skill point gain rate (0.8 = -20%).\n全能精通技能点倍率")
                 .defineInRange("masterSkillPointRate", 0.8, 0.01, 5.0);
         MASTER_DAMAGE_REDUCTION = builder
-                .comment("Mastery: full damage reduction (1.0 = 100% immune; all damage types incl. true/chaos/command).\n全能精通全伤害减免")
+                .comment("Mastery: configured cap for all-type damage reduction. Only at level 100 with all four guard paths at 100 does True Invincibility apply; levels 1-99 use a partial, capped value.\n全能精通全伤害减免配置上限；100级且四护支线满级后才真正 100% 无敌")
                 .defineInRange("masterDamageReduction", 1.0, 0.0, 1.0);
+        MASTER_PARTIAL_MAX_REDUCTION = builder
+                .comment("Hard cap for Mastery 1-99 all-type reduction (0.8 = 80%). Prevents near-invincibility before level 100 and the final gate.\n全能精通1~99级的全类型减伤封顶（100级满级后才真正无敌）")
+                .defineInRange("masterPartialMaxReduction", 0.8, 0.0, 1.0);
         MASTER_UNDYING_COOLDOWN = builder
                 .comment("Mastery: undying cooldown (ticks, 1200 = 1 min).\n全能精通免死冷却")
                 .defineInRange("masterUndyingCooldown", 1200, 100, 240000);
@@ -552,8 +607,8 @@ public class Config {
                 .comment("Node-type multi-level ultimate: cost increase ratio per level (0.1 = +10%).\n终极节点阶梯比率")
                 .defineInRange("ultimateStepRate", 0.1, 0.0, 1.0);
         LOOT_BOMB_MAX_MULTIPLIER = builder
-                .comment("Loot Bomb: drop multiplier cap (level 1 = 1x, linear 1+level, 1000 levels = 1001x; default 1001).\n战利品大爆发封顶")
-                .defineInRange("lootBombMaxMultiplier", 1001, 2, 1000000);
+                .comment("Loot Bomb: drop multiplier cap (level 1 = 1x, linear 1+level, 100 levels = 101x; default 101). 2026-12-20 global skill level cap = 100.\n战利品大爆发封顶")
+                .defineInRange("lootBombMaxMultiplier", 101, 2, 1000000);
         MAGNET_MAX_PER_TICK = builder
                 .comment("Magnet aura: max items+XP orbs processed per tick (default 64; prevents lag from mass teleport).\n磁力每 tick 上限")
                 .defineInRange("magnetMaxPerTick", 64, 1, 1000000);
@@ -564,8 +619,8 @@ public class Config {
                 .comment("Blood Rage: permanent max health bonus (0.5 = +50%).\n浴血奋战生命增幅")
                 .defineInRange("bloodHealthBonus", 0.5, 0.0, 10.0);
         GOLDEN_RESISTANCE_LEVEL = builder
-                .comment("Golden Body: permanent Resistance level (10 = level 10, 0 = off).\n金身抗性等级")
-                .defineInRange("goldenResistanceLevel", 10, 0, 255);
+                .comment("Golden Body: Resistance level (default 2; values above 4 are clamped to 4 so this skill can never replace True Invincibility).\n金身抗性等级（默认 2；超过 4 的部分在运行时按 4 生效，避免绕过最终真无敌门槛）")
+                .defineInRange("goldenResistanceLevel", 2, 0, 255);
         GOLDEN_ABSORPTION_LEVEL = builder
                 .comment("Golden Body: permanent Absorption level (100 = level 100, 0 = off).\n金身吸收等级")
                 .defineInRange("goldenAbsorptionLevel", 100, 0, 255);
@@ -711,6 +766,121 @@ public class Config {
                 .defineInRange("zoneBatchSide", 256, 32, 512);
         builder.pop();
 
+        // ============ 包作者控制（2026-12-20） ============
+        builder.comment("Author controls / 包作者控制\n"
+                        + "Disabled skill IDs cannot be learned and their effects are suppressed server-side; hideDisabledSkills chooses hide vs show-locked.\n"
+                        + "按技能 ID 禁用：被禁技能不能学习，服务端效果也不生效；hideDisabledSkills 选择隐藏或显示但锁定。\n"
+                        + "See 02-1.21.1-新功能实施清单.md / README for documented skill IDs.")
+                .push("authorControls");
+        DISABLED_SKILLS = builder
+                .comment("Skill IDs disabled by the pack author. Empty list = nothing globally disabled. Example: [\"loot_bomb\", \"ult_master\"]\n被禁用的技能 ID 列表；留空 = 不禁用。例：[\"loot_bomb\", \"ult_master\"]")
+                .defineListAllowEmpty("disabledSkills", List.of(), o -> o instanceof String);
+        HIDE_DISABLED_SKILLS = builder
+                .comment("Hide unlearned author-disabled skills from the tree (true, default) or show them locked and unlearnable (false).\n未学过的作者禁用技能：true=隐藏（默认）；false=在技能树中显示但锁定、不可学习")
+                .define("hideDisabledSkills", true);
+        builder.pop();
+
+        builder.comment("Skill point source switches / 技能点来源开关\n"
+                        + "Disable a source to stop normal players from gaining skill points from it.\n"
+                        + "关闭某个来源后，普通玩家无法再通过该来源获得技能点；管理员命令仍属于权限层。\n"
+                        + "To make FTB Quests the only regular source, disable everyone except questRewards.")
+                .push("skillPointSources");
+        SOURCE_CONVERTER = builder.comment("Star Energy Converter output / 星能转换机产出").define("converter", true);
+        SOURCE_GIFT_TIME = builder.comment("Time gifts (time baptism/storm/flood) / 时间馈赠").define("giftTime", true);
+        SOURCE_GIFT_MOVE = builder.comment("Move gift / 移动馈赠").define("giftMove", true);
+        SOURCE_GIFT_FLY = builder.comment("Fly gift / 飞行馈赠").define("giftFly", true);
+        SOURCE_GIFT_MINE = builder.comment("Mine gift / 挖掘馈赠").define("giftMine", true);
+        SOURCE_GIFT_KILL = builder.comment("Kill gift / 击杀馈赠").define("giftKill", true);
+        SOURCE_QUEST_REWARDS = builder.comment("FTB Quests reward source (command/team integration) / 任务奖励来源").define("questRewards", true);
+        SOURCE_TRIAL_REWARD = builder.comment("Skill points rewarded by trial completion / 试炼通关技能点奖励").define("trialRewards", true);
+        builder.pop();
+
+        // ============ 试炼通关奖励数值（2026-12-20，目标 7/8） ============
+        builder.comment("Trial completion rewards (target 7/8). Reward values per difficulty tier; 0 is allowed.\n"
+                        + "试炼通关奖励：四档技能点/试炼金币；设为 0 可关闭该档对应奖励。\n"
+                        + "Trial coins are account currency, not an item; failure/exit never grants these rewards.")
+                .push("trialRewards");
+        TRIAL_SKILL_POINTS_TIER_1 = builder.comment("Tier 1 skill points / 初劫技能点").defineInRange("skillPointsTier1", 5, 0, 1_000_000);
+        TRIAL_SKILL_POINTS_TIER_2 = builder.comment("Tier 2 skill points / 二劫技能点").defineInRange("skillPointsTier2", 10, 0, 1_000_000);
+        TRIAL_SKILL_POINTS_TIER_3 = builder.comment("Tier 3 skill points / 三劫技能点").defineInRange("skillPointsTier3", 20, 0, 1_000_000);
+        TRIAL_SKILL_POINTS_TIER_4 = builder.comment("Tier 4 skill points / 四劫技能点").defineInRange("skillPointsTier4", 40, 0, 1_000_000);
+        TRIAL_COIN_REWARD_TIER_1 = builder.comment("Tier 1 trial coins / 初劫试炼金币").defineInRange("coinsTier1", 15, 0, 1_000_000);
+        TRIAL_COIN_REWARD_TIER_2 = builder.comment("Tier 2 trial coins / 二劫试炼金币").defineInRange("coinsTier2", 30, 0, 1_000_000);
+        TRIAL_COIN_REWARD_TIER_3 = builder.comment("Tier 3 trial coins / 三劫试炼金币").defineInRange("coinsTier3", 60, 0, 1_000_000);
+        TRIAL_COIN_REWARD_TIER_4 = builder.comment("Tier 4 trial coins / 四劫试炼金币").defineInRange("coinsTier4", 120, 0, 1_000_000);
+        builder.pop();
+
+        // ============ 终局支线数值（2026-12-20，目标 2） ============
+        builder.comment("Final combat paths (2026-12-20, target 2). All values are per-level fractions; level cap 100.\n"
+                        + "终局战斗支线：每级小数；所有支线终点上限 100 级。\n"
+                        + "Guard branches never provide all-type immunity before the final defense endpoint is maxed.")
+                .push("combatPaths");
+        PATH_PHYSICAL_DAMAGE_PER_LEVEL = builder
+                .comment("Physical attack path: damage bonus per level (0.005 = +0.5%/level; +50% at 100).\n物理攻击终式：每级物理伤害加成")
+                .defineInRange("physicalDamagePerLevel", 0.005, 0.0, 1.0);
+        PATH_MAGIC_DAMAGE_PER_LEVEL = builder
+                .comment("Magic attack path: magic damage bonus per level.\n法术攻击终式：每级法术伤害加成")
+                .defineInRange("magicDamagePerLevel", 0.005, 0.0, 1.0);
+        PATH_TRUE_DAMAGE_PER_LEVEL = builder
+                .comment("True damage attack path: true damage bonus per level.\n真伤攻击终式：每级真伤伤害加成")
+                .defineInRange("trueDamagePerLevel", 0.005, 0.0, 1.0);
+        PATH_CRIT_DAMAGE_PER_LEVEL = builder
+                .comment("Critical attack path: extra crit damage multiplier per level (0.005 = +0.5%/level).\n暴击攻击终式：每级额外暴击伤害倍率加成")
+                .defineInRange("critDamagePerLevel", 0.005, 0.0, 1.0);
+        PATH_GUARD_PHYSICAL_REDUCTION_PER_LEVEL = builder
+                .comment("Physical guard path: physical damage reduction per level (0.004 = 0.4%/level).\n物理终护：每级物理减伤")
+                .defineInRange("guardPhysicalReductionPerLevel", 0.004, 0.0, 1.0);
+        PATH_GUARD_MAGIC_REDUCTION_PER_LEVEL = builder
+                .comment("Magic guard path: magic damage reduction per level.\n法术终护：每级法术减伤")
+                .defineInRange("guardMagicReductionPerLevel", 0.003, 0.0, 1.0);
+        PATH_GUARD_TRUE_REDUCTION_PER_LEVEL = builder
+                .comment("True damage guard path: true damage reduction per level.\n真伤终护：每级真伤减伤")
+                .defineInRange("guardTrueReductionPerLevel", 0.003, 0.0, 1.0);
+        PATH_GUARD_OTHER_REDUCTION_PER_LEVEL = builder
+                .comment("Environmental/other guard path: environmental damage reduction per level.\n环境终护：每级环境伤害减伤")
+                .defineInRange("guardOtherReductionPerLevel", 0.004, 0.0, 1.0);
+        PATH_GUARD_MAX_REDUCTION = builder
+                .comment("Hard cap for any single typed guard path reduction (fraction; default 0.8). This keeps all types from reaching 100% before final defense.\n单系终护减伤硬上限；防止最终双终点前出现全类型免疫")
+                .defineInRange("guardMaxReduction", 0.8, 0.0, 0.99);
+        PREFINAL_DAMAGE_CAP = builder
+                .comment("Maximum single-hit outgoing damage from a player before True Instant Kill is unlocked (final attack 100 + four attack paths 100). Default 200000. The cap is removed by final attack eligibility.\n未完成真·秒杀前的玩家单次最终伤害上限（默认 20 万；达到最终攻击条件后解除）")
+                .defineInRange("preFinalDamageCap", 200000.0, 100000.0, 1000000000.0);
+        builder.pop();
+
+        // ============ 星能信标（2026-12-20，目标 4） ============
+        builder.comment("Star Beacon (2026-12-20, target 4). FE-powered projector for a small whitelist of learned passive skills.\n"
+                        + "星能信标：FE 供能，从主人已学的少量被动/周期技能中投影一个到信标范围。\n"
+                        + "Owner-only management; projectiles never include instant kill/global/drop-burst skills.")
+                .push("starBeacon");
+        BEACON_ENERGY_CAPACITY = builder
+                .comment("Internal FE buffer capacity (default 2,000,000).\n内部 FE 缓冲容量")
+                .defineInRange("energyCapacity", 2_000_000, 1, 1_000_000_000);
+        BEACON_MAX_RECEIVE = builder
+                .comment("Maximum FE accepted per tick from cables (default 20,000).\n每 tick 最大接收 FE")
+                .defineInRange("maxReceivePerTick", 20_000, 1, 1_000_000_000);
+        BEACON_ENERGY_PER_TICK = builder
+                .comment("Base FE consumed per tick while working; radius tier multiplies it by (tier + 1).\n工作时每 tick 基础耗能，乘以半径档位")
+                .defineInRange("energyPerTick", 100, 0, 1_000_000);
+        BEACON_RADIUS_TIER_1 = builder
+                .comment("Radius (blocks) for tier 1 (default 8).\n第一档半径")
+                .defineInRange("radiusTier1", 8, 2, 128);
+        BEACON_RADIUS_TIER_2 = builder
+                .comment("Radius (blocks) for tier 2 (default 16).\n第二档半径")
+                .defineInRange("radiusTier2", 16, 2, 256);
+        BEACON_RADIUS_TIER_3 = builder
+                .comment("Radius (blocks) for tier 3 (default 32).\n第三档半径")
+                .defineInRange("radiusTier3", 32, 2, 512);
+        BEACON_MAX_PER_PLAYER = builder
+                .comment("Maximum star beacons owned per player (default 8).\n每名玩家拥有的星能信标上限")
+                .defineInRange("maxPerPlayer", 8, 1, 1_000_000);
+        BEACON_MAX_PER_CHUNK = builder
+                .comment("Maximum star beacons per chunk (default 4).\n每个区块的星能信标上限")
+                .defineInRange("maxPerChunk", 4, 1, 4096);
+        BEACON_MAX_SCAN_OPERATIONS_PER_TICK = builder
+                .comment("Server-wide budget of new target-list scan operations per tick across all star beacons (default 32). Effects reuse short-lived cached target lists instead of scanning every tick.\n全服所有星能信标每 tick 的新目标列表扫描预算（默认 32）；目标列表会短时缓存")
+                .defineInRange("maxScanOperationsPerTick", 32, 1, 1000);
+        builder.pop();
+
         // ── 配置迁移版本（内部用，勿手改）：用于强制同步我们改过的问题默认值 ──
         CONFIG_VERSION = builder
                 .comment("INTERNAL - do not edit. Config migration version used to force-sync defaults we changed.\n内部配置迁移版本【请勿手动修改】，用于强制同步我们修改过的默认值")
@@ -748,6 +918,28 @@ public class Config {
             // 封顶必须从 101 顶到 1001，否则 1000 级会被夹到 101×（改动"看不到效果"）。
             LOOT_BOMB_MAX_MULTIPLIER.set(1001);
         }
+        if (from < 5) {
+            // v5（2026-12-20，全部技能等级硬上限 100）：战利品大爆发最高 100 级 → 101×。
+            LOOT_BOMB_MAX_MULTIPLIER.set(101);
+        }
+        if (from < 6) {
+            // v6（2026-12-20，目标 2）：金刚不坏的永久抗性 10 会让玩家在最终真无敌前几乎全免，
+            // 默认压到 2；运行时另对超过 4 的值按 4 生效。
+            GOLDEN_RESISTANCE_LEVEL.set(2);
+        }
+        if (from < 7) {
+            // v7（2026-12-20，第四轮反馈）：试炼金币四档默认值重新平衡。
+            // 老整合包的 toml 会保留旧 10/20/40/80，必须顶成新默认值，否则调整在升级后看不到效果。
+            TRIAL_COIN_REWARD_TIER_1.set(15);
+            TRIAL_COIN_REWARD_TIER_2.set(30);
+            TRIAL_COIN_REWARD_TIER_3.set(60);
+            TRIAL_COIN_REWARD_TIER_4.set(120);
+        }
+        if (from < 8) {
+            // v8（2026-12-20，最终反馈）：金刚不坏的有效抗性最高 IV；旧配置里若仍有人手动设了 >4，
+            // 自动压回 4。运行时还会对旧存档残留的无限抗性效果做降级。
+            GOLDEN_RESISTANCE_LEVEL.set(Math.min(4, GOLDEN_RESISTANCE_LEVEL.get()));
+        }
         CONFIG_VERSION.set(CONFIG_MIGRATION_VERSION);
         return true;
     }
@@ -777,8 +969,10 @@ public class Config {
         if (event.getConfig().getSpec() != SPEC) {
             return;
         }
+        // Author-side skill gate must be rebuilt immediately on load/reload.
+        org.zifeng.skilltree.skill.SkillGate.refreshAuthorDisabledConfig();
         // ⚠️ 配置迁移必须在任何 return 之前执行（否则专用服务器/无玩家时不迁移，主菜单又不建 server 就永远不生效）
-        // 注意：统一用 ForgeConfigSpec 自己的 save()（与 NeoForge 的 ModConfigSpec.save() 对应）。
+        // 注意：统一用 ForgeConfigSpec 自己的 save()（与 NeoForge 的 ForgeConfigSpec.save() 对应）。
         try {
             if (migrateConfig()) {
                 SPEC.save();

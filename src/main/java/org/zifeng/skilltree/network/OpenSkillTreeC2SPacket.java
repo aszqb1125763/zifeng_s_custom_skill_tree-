@@ -40,6 +40,13 @@ public class OpenSkillTreeC2SPacket {
             if (player == null) {
                 return;
             }
+            if (packet.subscribe && org.zifeng.skilltree.skill.SkillGate.isInTrial(player.getUUID())) {
+                // 让已经打开的客户端技能树强制关闭，并保持试炼锁
+                org.zifeng.skilltree.network.TrialStateS2CPacket.send(player, true);
+                player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                        "chat.zifeng_s_custom_skill_tree.trial_skill_tree_locked"));
+                return;
+            }
             // 界面驱动订阅：打开技能树 → 订阅全部全局状态（tooltip 显示所有全局技能当前状态）
             // ⚠️ 2026-08-28 修复：改为界面驱动（原先按技能开关订阅，关闭/重置后订阅被清 → 不再推送）
             if (packet.subscribe) {

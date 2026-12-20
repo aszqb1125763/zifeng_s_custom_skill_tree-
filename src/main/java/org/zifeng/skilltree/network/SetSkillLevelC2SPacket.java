@@ -38,6 +38,9 @@ public class SetSkillLevelC2SPacket {
         ctx.enqueueWork(() -> {
             ServerPlayer player = ctx.getSender();
                 if (player == null) { return; }
+                if (org.zifeng.skilltree.skill.SkillGate.isInTrial(player.getUUID())) {
+                    return;
+                }
                 if (!Skills.ALL_SKILLS.contains(packet.skillId)) {
                     return;
                 }

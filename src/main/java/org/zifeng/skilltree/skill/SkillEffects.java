@@ -551,7 +551,8 @@ public final class SkillEffects {
         double base = org.zifeng.skilltree.Config.CRIT_DAMAGE_BASE.get();
         double amp = record.isEnabled(Skills.AMP_CRIT)
                 ? effLevel(record, Skills.AMP_CRIT) * org.zifeng.skilltree.Config.CRIT_DAMAGE_PER_POINT.get() : 0;
-        return base * (1 + amp);
+        return base * (1 + amp)
+                * org.zifeng.skilltree.combat.CombatPaths.critDamageMultiplier(record);
     }
 
     /** 吸血率（生命汲取 × (1 + 吸血增幅)；需技能启用） */

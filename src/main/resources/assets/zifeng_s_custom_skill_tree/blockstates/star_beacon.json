@@ -1,0 +1,6 @@
+{
+  "variants": {
+    "lit=false": { "model": "zifeng_s_custom_skill_tree:block/star_beacon" },
+    "lit=true": { "model": "zifeng_s_custom_skill_tree:block/star_beacon_lit" }
+  }
+}

@@ -86,6 +86,15 @@ public final class Skills {
     public static final int LEVEL_COMPRESSION = 10;
 
     /**
+     * 全局技能等级硬上限（2026-12-20，用户要求）。
+     *
+     * <p>所有技能（含旧技能、新技能和最终技能）最高 100 级。
+     * 如果未来需要定义超过 100 级的技能，必须先提醒用户并得到确认；
+     * {@link #getMaxPoints(String)} 会在运行时兜底夹到本值。
+     */
+    public static final int GLOBAL_MAX_SKILL_LEVEL = 100;
+
+    /**
      * 该技能是否受等级压缩影响（效果需 ×{@link #LEVEL_COMPRESSION}）。
      *
      * <ul>
@@ -178,6 +187,104 @@ public final class Skills {
         return Config.AURA_COST_MULTIPLIER.get();
     }
 
+    // ============ 2026-12-20 最终数值重平衡：实际技能点价格 ============
+    //
+    // 设计目标（用户最终确认）：前期可点、后期可投入更多，但不再把成本全部压到末级；
+    // 不同激活阶段/强度的技能分档。做法是保留原有基础曲线的相对形状，再按类别加“阶梯系数 + 低级起步价”。
+    // 原始 getXxxCost 方法仍保留为基础成本（Config 仍可影响基础值），实际扣点与界面统一走 getCostAtLevel。
+    private static final double COST_FACTOR_BASE = 2.0;
+    private static final double COST_FACTOR_AMPLIFY = 2.0;
+    private static final double COST_FACTOR_MAGIC = 2.0;
+    private static final double COST_FACTOR_ULTIMATE = 3.0;
+    private static final double COST_FACTOR_SPECIAL = 2.0;
+    private static final double COST_FACTOR_AURA = 4.0;
+    private static final double COST_FACTOR_GLOBAL = 2.0;
+    private static final double COST_FACTOR_MACHINE = 2.0;
+    private static final double COST_FACTOR_GIFT = 2.0;
+    private static final double COST_FACTOR_FISHING = 3.0;
+    /** 1.20.1 专属：枪械列（TaCZ 兼容），按原始成本的 2 倍计价。 */
+    private static final double COST_FACTOR_GUN = 2.0;
+    private static final double COST_FLOOR_BASE = 5.0;
+    private static final double COST_FLOOR_AMPLIFY = 4.0;
+    private static final double COST_FLOOR_MAGIC = 4.0;
+    private static final double COST_FLOOR_ULTIMATE_MULTI = 10.0;
+    private static final double COST_FLOOR_SPECIAL_MULTI = 5.0;
+
+    // 三个 100 级光环的旧曲线是 1000×1.05^n，末级过陡。这里改为 1.5 次幂曲线：
+    // 首级 2000 点、点满约 4 倍旧总价、L100 约 255k；由“首级 + 总预算”反推得到。
+    private static final double COST_AURA_LONG_CURVE_BASE = 1746.54;
+    private static final double COST_AURA_LONG_CURVE_COEF = 253.46;
+
+    /**
+     * 返回某技能从 currentLevel 升到下一级实际需要扣除的技能点。
+     * <p>UI、服务端扣点、重洗返还都以本方法为准；旧 getXxxCost 只作为基础曲线/Config 输入。
+     */
+    public static double getCostAtLevel(String skillId, int currentLevel) {
+        if (skillId == null) {
+            return 1.0;
+        }
+        // 退役/已合并技能沿用旧成本，避免旧存档退款被新价格放大。
+        if (isRemovedSkill(skillId)) {
+            return Math.max(0.0, rawCostAtLevel(skillId, currentLevel));
+        }
+        // 100 级长线光环：改用温和幂曲线。
+        if (AURA_DAMAGE.equals(skillId) || AURA_XP.equals(skillId) || PURIFY_FIELD.equals(skillId)) {
+            double n = currentLevel + 1.0;
+            double value = COST_AURA_LONG_CURVE_BASE
+                    + COST_AURA_LONG_CURVE_COEF * Math.pow(n, 1.5);
+            return Math.max(1.0, Math.round(value));
+        }
+        double raw = rawCostAtLevel(skillId, currentLevel);
+        if (raw <= 0.0) {
+            return 0.0; // 子枫的时间系列馈赠等免费技能
+        }
+        boolean multiLevel = getMaxPoints(skillId) > 1;
+        double value = switch (getType(skillId)) {
+            case BASE -> COST_FLOOR_BASE + COST_FACTOR_BASE * raw;
+            case AMPLIFY -> COST_FLOOR_AMPLIFY + COST_FACTOR_AMPLIFY * raw;
+            case MAGIC -> COST_FLOOR_MAGIC + COST_FACTOR_MAGIC * raw;
+            case ULTIMATE -> COST_FACTOR_ULTIMATE * raw + (multiLevel ? COST_FLOOR_ULTIMATE_MULTI : 0.0);
+            case SPECIAL -> COST_FACTOR_SPECIAL * raw + (multiLevel ? COST_FLOOR_SPECIAL_MULTI : 0.0);
+            case AURA -> COST_FACTOR_AURA * raw;
+            case GLOBAL -> COST_FACTOR_GLOBAL * raw;
+            case MACHINE -> COST_FACTOR_MACHINE * raw;
+            case GIFT -> COST_FACTOR_GIFT * raw;
+            case FISHING -> COST_FACTOR_FISHING * raw;
+            case GUN -> COST_FACTOR_GUN * raw;
+        };
+        return Math.max(1.0, Math.round(value));
+    }
+
+    /**
+     * 原始基础成本（不叠加 2026-12-20 的实际价格系数）。保持与旧版本扣点/退款公式一致的原始输入。
+     */
+    private static double rawCostAtLevel(String skillId, int currentLevel) {
+        if (ULT_FAVOR.equals(skillId)) {
+            return ultFavorCost();
+        }
+        if (NIGHT_VISION.equals(skillId) || SATURATION.equals(skillId)) {
+            return minorUltCost();
+        }
+        if (AURA_MAGNET.equals(skillId)) {
+            return Config.MAGNET_COST.get();
+        }
+        if (AURA_LOCK.equals(skillId)) {
+            return Config.LOCK_COST.get();
+        }
+        return switch (getType(skillId)) {
+            case GLOBAL -> getGlobalCost(skillId, currentLevel);
+            case AURA -> getAuraCost(skillId, currentLevel);
+            case BASE -> getBaseCostAtLevel(currentLevel);
+            case AMPLIFY -> getAmplifyCostAtLevel(currentLevel);
+            case MAGIC -> getMagicCostAtLevel(skillId, currentLevel);
+            case MACHINE -> getMachineCost(skillId);
+            case GIFT -> getGiftCost(skillId, currentLevel);
+            case FISHING -> getFishingCost(skillId, currentLevel);
+            case GUN -> getGunCost(skillId, currentLevel);
+            default -> getUltimateLevelCost(skillId, currentLevel);
+        };
+    }
+
     /**
      * 终极节点一次性消耗技能点（用户指定，可被 Config 覆盖）：
      * 浴血奋战/不坏金身/凤凰涅槃 = 500，死神凝视 = 1000，全能精通 = 5000，其余普通终极 = 1
@@ -255,8 +362,8 @@ public final class Skills {
     public static final String VILLAGE_HERO = "village_hero"; // 村庄英雄（每级1级效果，上限10级）
     public static final String REACH = "reach";               // 接触距离（触摸/攻击距离，每级+1格，上限50级）
     public static final String GLOW = "glow";                 // 发光（35格生物发光，上限1级）
-    // ★ 2026-09-30：战利品大爆发（LOOT_BOMB）= 旧「战利品爆炸」+「猎魂丰收」合并；1000 级、4 模式
-    public static final String LOOT_BOMB = "loot_bomb";       // 战利品大爆发（掉落爆发，倍率=1+等级，上限1000级，4模式）
+    // ★ 2026-09-30：战利品大爆发（LOOT_BOMB）= 旧「战利品爆炸」+「猎魂丰收」合并；4 模式
+    public static final String LOOT_BOMB = "loot_bomb";       // 战利品大爆发（掉落爆发，倍率=1+等级，2026-12-20 起上限100级，4模式）
     public static final String UNBREAKABLE = "unbreakable";   // 工具不毁（耐久减免，上限5级，拆自采掘熟稔）
     /**
      * ⚠️ LEGACY（2026-09-30 已合并进 {@link #LOOT_BOMB}，技能树中不再出现）：
@@ -340,6 +447,15 @@ public final class Skills {
     public static final String ULT_REVIVE = "ult_revive";   // 凤凰涅槃（死亡复活）
     public static final String ULT_REAPER = "ult_reaper";   // 死神凝视（处决低血目标）
     public static final String ULT_VOID_BODY = "ult_void_body"; // 虚空之躯（三层无敌防御）
+    // ============ 终局支线（2026-12-20，目标 2）============
+    public static final String PATH_PHYSICAL = "path_physical";       // 物理攻击支线终点
+    public static final String PATH_MAGIC = "path_magic";             // 法术攻击支线终点
+    public static final String PATH_TRUE = "path_true";               // 真伤攻击支线终点
+    public static final String PATH_CRIT = "path_crit";               // 暴击攻击支线终点
+    public static final String PATH_GUARD_PHYSICAL = "path_guard_physical"; // 物理防护支线终点
+    public static final String PATH_GUARD_MAGIC = "path_guard_magic";       // 法术防护支线终点
+    public static final String PATH_GUARD_TRUE = "path_guard_true";         // 真伤防护支线终点
+    public static final String PATH_GUARD_OTHER = "path_guard_other";       // 环境/其他防护支线终点
 
     // ============ 杀戮光环（AURA，独立系统） ============
     public static final String AURA_DAMAGE = "aura_damage";   // 杀戮光环·伤害
@@ -597,10 +713,11 @@ public final class Skills {
             AMP_ARMOR,       // 金身真解（是「不坏金身」的前置 → 必须排在其上方；上限 80、每级 +1% 免伤）
             ULT_GOLDEN,      // 不坏金身（前置：磐石之躯 + 金身真解）
             ULT_REVIVE,      // 凤凰涅槃（前置：生命汲取 / 暴击精通）
-            ULT_REAPER,      // 死神凝视（前置：破甲精通 / 锋刃精通）
             ULT_ARCANE_BODY, // 子枫的奥术神体（前置：奥术壁垒 / 奥术真解，在魔法列）
-            ULT_MASTER,      // 全能精通（前置：以上 5 个终极 → 必须排在其下方）
-            ULT_VOID_BODY,   // 虚空神体（前置：全能精通 → 必须排在其下方）
+            // 终局支线终点（2026-12-20，目标 2）
+            PATH_PHYSICAL, PATH_MAGIC, PATH_TRUE, PATH_CRIT,
+            PATH_GUARD_PHYSICAL, PATH_GUARD_MAGIC, PATH_GUARD_TRUE, PATH_GUARD_OTHER,
+            ULT_MASTER,      // 子枫的全能精通（真·无敌终点；前置：四个 path_guard_* 满级）
             ULT_FAVOR,       // 宇宙的青睐（无前置）
             // 掉落/生产成长系（自特殊列上移）：战利品大爆发/万载不磨/点石成金/经验飞涨/妖魂凝卵/斩首夺颅/自动熔炼/万物挖掘/不毁词条/横扫千军/稳如泰山
             // ⚠️ 2026-09-30：MOB_DROP（猎魂丰收）已合并进 LOOT_BOMB，从列表移除（常量保留供退点）
@@ -819,9 +936,14 @@ public final class Skills {
         map.put(GUN_TRUE_AMMO, SkillType.GUN);
         // ⚠️ LEGACY（2026-09-30 已合并进战利品大爆发）：必须保留类型映射，
         //    否则 getType 回退到 BASE → 退点按"基础线性消耗"算，金额完全错。
-        map.put(MOB_DROP, SkillType.ULTIMATE);
-        map.put(MACHINE_MOB_DROP, SkillType.MACHINE);
-        return map;
+           map.put(MOB_DROP, SkillType.ULTIMATE);
+           map.put(MACHINE_MOB_DROP, SkillType.MACHINE);
+           // 2026-12-20：旧「铁壁金身」BODY 也保留类型映射，便于旧存档识别与退点审计。
+           map.put(BODY, SkillType.BASE);
+           // 2026-12-20：目标 2 退役的旧极端技能，保留类型映射用于旧存档退点。
+           map.put(ULT_REAPER, SkillType.ULTIMATE);
+           map.put(ULT_VOID_BODY, SkillType.ULTIMATE);
+           return map;
     }
 
     public static SkillType getType(String skillId) {
@@ -911,7 +1033,8 @@ public final class Skills {
      * 既看不到、也退不回来（技能树里已经没有对应的节点可点了）。
      */
     public static boolean isRemovedSkill(String skillId) {
-        return MOB_DROP.equals(skillId) || MACHINE_MOB_DROP.equals(skillId)
+        return BODY.equals(skillId) || MOB_DROP.equals(skillId) || MACHINE_MOB_DROP.equals(skillId)
+                || ULT_REAPER.equals(skillId) || ULT_VOID_BODY.equals(skillId)
                 || GUN_CHAOS_AMMO.equals(skillId) || GUN_MAGIC_AMMO.equals(skillId)
                 || GUN_TRUE_AMMO.equals(skillId);
     }
@@ -975,7 +1098,7 @@ public final class Skills {
             case AURA_MAGNET -> 1;
             case AURA_LOCK -> 1; // 一次性解锁（1000 技能点）
             case AURA_EMPOWER -> 1; // 一次性解锁（1000 技能点）
-            case AURA_VOID -> 1; // 一次性解锁（5000 技能点）
+            case AURA_VOID -> 100; // 2026-12-20 目标 2：真·秒杀终点，100 级
             case AURA_LOOT_VACUUM -> 1; // 一次性解锁（10 技能点）
             case CONTAINER_HAUL -> 1; // 子枫的搬运术：一次性解锁（10 技能点，2026-09-07）
             case AURA_XP -> 100; // 汲灵之环：上限 100 级（2026-09-06）
@@ -1009,6 +1132,15 @@ public final class Skills {
 
     /** 各技能等级上限（按钮第2行显示用）：基础 1000 / 增幅 500 / 终极 1（多级终极各自上限） / 光环各自上限 / 魔法增幅各自上限 / 机械共鸣 1 */
     public static int getMaxPoints(String skillId) {
+        return Math.min(GLOBAL_MAX_SKILL_LEVEL, getUncappedMaxPoints(skillId));
+    }
+
+    /**
+     * Raw per-type maximum before the global 100-level clamp.
+     * Audited at startup by {@link #auditGlobalLevelCap()} so a future node can never silently
+     * exceed 100 levels without a log warning.
+     */
+    public static int getUncappedMaxPoints(String skillId) {
         return switch (getType(skillId)) {
             case BASE -> BASE_MAX_POINTS;
             case AMPLIFY -> AMPLIFY_MAX_POINTS;
@@ -1046,6 +1178,25 @@ public final class Skills {
             return 2000L; // 不过热：一次性解锁
         }
         return (long) (currentLevel + 1) * 10L;
+    }
+
+    /**
+     * 启动时审计：任何活跃技能的原始上限超过全局 100 级就记录警告。
+     * 这是给未来开发者的“请提醒用户”护栏；{@link #getMaxPoints(String)} 仍会运行时强制夹到 100。
+     */
+    public static int auditGlobalLevelCap() {
+        int violations = 0;
+        for (String id : ALL_SKILLS) {
+            int raw = getUncappedMaxPoints(id);
+            if (raw > GLOBAL_MAX_SKILL_LEVEL) {
+                violations++;
+                org.zifeng.skilltree.SkillTreeMod.LOGGER.warn(
+                        "[技能等级上限] {} 原始上限 {} 超过全局上限 {}，运行时已夹到 {}；"
+                                + "如需超过 100 级请先提醒用户并确认",
+                        id, raw, GLOBAL_MAX_SKILL_LEVEL, GLOBAL_MAX_SKILL_LEVEL);
+            }
+        }
+        return violations;
     }
 
     /**
@@ -1095,11 +1246,11 @@ public final class Skills {
         return 1;
     }
 
-    /** 子枫的馈赠：洗礼 1-9 级 / 增幅 1-9 级 / 时间系列单级 */
+    /** 子枫的馈赠：洗礼 1-5 级 / 增幅 1-5 级 / 时间系列单级 */
     public static int getGiftMaxPoints(String skillId) {
         return switch (skillId) {
-            case GIFT_MOVE_BAPTISM, GIFT_FLY_BAPTISM, GIFT_MINE_BAPTISM, GIFT_KILL_BAPTISM -> 9; // 洗礼：9 级（2026-09-14 从 5 级上调，补齐消耗过渡）
-            case GIFT_MOVE_AMP, GIFT_FLY_AMP, GIFT_MINE_AMP, GIFT_KILL_AMP -> 9;               // 增幅：9 级（2026-09-14 从 5 级上调，与洗礼对齐）
+            case GIFT_MOVE_BAPTISM, GIFT_FLY_BAPTISM, GIFT_MINE_BAPTISM, GIFT_KILL_BAPTISM -> 5; // 洗礼：5 级（2026-11-04 用户要求：由 9 级削回 5 级）
+            case GIFT_MOVE_AMP, GIFT_FLY_AMP, GIFT_MINE_AMP, GIFT_KILL_AMP -> 5;               // 增幅：5 级（2026-11-04 用户要求：由 9 级削回 5 级）
             default -> 1; // 时间洗礼/风暴/洪流：单级
         };
     }
@@ -1115,19 +1266,15 @@ public final class Skills {
             // 洗礼：2026-09-14 由 10/1000/10000/50000/100000 改为 9 级平滑曲线，
             // 原因：原第 1 级 10 → 第 2 级 1000 是 100 倍断崖，缺少中间过渡。
             case GIFT_MOVE_BAPTISM, GIFT_FLY_BAPTISM, GIFT_MINE_BAPTISM, GIFT_KILL_BAPTISM ->
-                    switch (Math.max(0, Math.min(8, currentLevel))) {
+                    switch (Math.max(0, Math.min(4, currentLevel))) {
                         case 0 -> 10L;
                         case 1 -> 30L;
                         case 2 -> 100L;
                         case 3 -> 300L;
-                        case 4 -> 1000L;
-                        case 5 -> 3000L;
-                        case 6 -> 10000L;
-                        case 7 -> 30000L;
-                        default -> 100000L;
+                        default -> 1000L;
                     };
             case GIFT_MOVE_AMP, GIFT_FLY_AMP, GIFT_MINE_AMP, GIFT_KILL_AMP -> // 增幅：1000 × 1.3^等级（30% 指数，曲线本身平滑，仅上调上限）
-                    Math.round(1000 * Math.pow(1.3, Math.max(0, Math.min(8, currentLevel))));
+                    Math.round(1000 * Math.pow(1.3, Math.max(0, Math.min(4, currentLevel))));
             default -> 0L; // 时间系列：不消耗
         };
     }
@@ -1155,21 +1302,17 @@ public final class Skills {
     }
 
     /**
-     * 移动/飞行/挖掘/击杀洗礼的每次触发需求（等级 1-9，随等级递减，满级最快）：
+     * 移动/飞行/挖掘/击杀洗礼的每次触发需求（等级 1-5，随等级递减，满级最快）：
      * 移动/飞行单位 = 米（原版统计是 cm，需 ×100 换算）；挖掘单位 = 方块数；击杀单位 = 个。
-     * <p>2026-09-14：由 5 档（1000/500/100/50/10）拆为 9 档，与 9 级消耗曲线对齐，满级仍为 10（强度不变）。
+     * <p>2026-11-04：用户要求由 9 档削回 5 档（1000/700/500/300/200），抵消馈赠强度。
      */
     public static long getGiftDistanceRequirement(String skillId, int level) {
-        return switch (Math.max(1, Math.min(9, level))) {
+        return switch (Math.max(1, Math.min(5, level))) {
             case 1 -> 1000L; // 1000 米 / 1000 块 / 1000 杀
             case 2 -> 700L;
             case 3 -> 500L;
             case 4 -> 300L;
-            case 5 -> 200L;
-            case 6 -> 100L;
-            case 7 -> 50L;
-            case 8 -> 25L;
-            default -> 10L;  // 9 级：10 米 / 10 块 / 10 杀
+            default -> 200L;  // 5 级：200 米 / 200 块 / 200 杀
         };
     }
 
@@ -1298,11 +1441,14 @@ public final class Skills {
     public static int getUltimateMaxPoints(String skillId) {
         return switch (skillId) {
             case AMP_ARMOR -> 80; // 金身真解（2026-09-14 自增幅列移入）：上限 80 级，每级 +1% 免伤
+            case ULT_MASTER -> GLOBAL_MAX_SKILL_LEVEL;
+            case PATH_PHYSICAL, PATH_MAGIC, PATH_TRUE, PATH_CRIT,
+                    PATH_GUARD_PHYSICAL, PATH_GUARD_MAGIC, PATH_GUARD_TRUE, PATH_GUARD_OTHER -> GLOBAL_MAX_SKILL_LEVEL;
             case VILLAGE_HERO -> 10;
             case REACH -> 50;
             case ULT_SWEEP, ULT_KB_RESIST -> 10; // 横扫范围/击退抗性：上限 10 级
             case GLOW -> 1;
-            case LOOT_BOMB -> 1000; // ★ 2026-09-30：合并「猎魂丰收」后由 100 升到 1000 级（倍率=1+等级）
+        case LOOT_BOMB -> GLOBAL_MAX_SKILL_LEVEL; // 2026-12-20：所有技能硬上限 100 级
             case UNBREAKABLE -> 1; // 万载不磨（2026-09-14）：点亮即 100% 耐久减免，2~5 级无额外效果，故降为一次性点亮
             case XP_GAIN -> 50; // 经验飞涨：上限 50 级（2026-09-06，原 10 级）
             case MOB_DROP, BLOCK_DROP -> 10;
@@ -1318,6 +1464,15 @@ public final class Skills {
      * @param currentLevel 当前已学等级（第 0 级 = 学第 1 级的消耗）
      */
     public static double getUltimateLevelCost(String skillId, int currentLevel) {
+        // 2026-12-20：终局支线终点 100 级，使用与基础属性同型的二次曲线（0.6n²）。
+        if (isPathSkill(skillId)) {
+            final double n = currentLevel + 1.0;
+            return Math.max(1L, Math.round(0.6 * n * n));
+        }
+        // 2026-12-20：真·无敌终点从一次性改为 100 级，每级沿用旧的一次性点数（Config，默认 5000）。
+        if (ULT_MASTER.equals(skillId)) {
+            return Math.max(1L, org.zifeng.skilltree.Config.ULT_MASTER_COST.get());
+        }
         // 横扫范围/击退抗性/金身真解：线性消耗（每级 2 点，下一级 +2：2,4,6,8...）
         if (ULT_SWEEP.equals(skillId) || ULT_KB_RESIST.equals(skillId) || AMP_ARMOR.equals(skillId)) {
             return (double) (currentLevel + 1) * 2.0;
@@ -1346,6 +1501,14 @@ public final class Skills {
         return base * mult;
     }
 
+    /** 是否为八条终局支线的终点（目标 2）。 */
+    public static boolean isPathSkill(String skillId) {
+        return PATH_PHYSICAL.equals(skillId) || PATH_MAGIC.equals(skillId)
+                || PATH_TRUE.equals(skillId) || PATH_CRIT.equals(skillId)
+                || PATH_GUARD_PHYSICAL.equals(skillId) || PATH_GUARD_MAGIC.equals(skillId)
+                || PATH_GUARD_TRUE.equals(skillId) || PATH_GUARD_OTHER.equals(skillId);
+    }
+
     /** 节点类终极（多级，可调生效等级）判断 */
     public static boolean isMultiLevelUltimate(String skillId) {
         return getUltimateMaxPoints(skillId) > 1;
@@ -1370,6 +1533,10 @@ public final class Skills {
         }
         if (CONTAINER_HAUL.equals(skillId)) {
             return 10L; // 子枫的搬运术：固定 10 技能点一次性解锁（2026-09-07）
+        }
+        if (AURA_VOID.equals(skillId)) {
+            // 2026-12-20 目标 2：真·秒杀终点 100 级；每级沿用旧的 5000 点配置。
+            return Math.max(1L, Math.round(org.zifeng.skilltree.Config.VOID_AURA_COST.get()));
         }
         // ⚠️ 汲灵之环（AURA_XP）无特判：走统一光环指数增长 auraBaseCost×1.05^等级（用户 2026-09-06 要求）
         double raw = auraBaseCost() * Math.pow(auraCostMultiplier(), currentLevel);
@@ -1730,15 +1897,39 @@ public final class Skills {
             case ULT_BLOOD -> List.of(Map.entry(TOUGH, 50), Map.entry(BLADE, 50));
             // 2026-09-14：金身真解上限为 80，前置要求同步下调（原 500 会永远无法满足）
             case ULT_GOLDEN -> List.of(Map.entry(TOUGH, 50), Map.entry(AMP_ARMOR, 80));
-            case ULT_MASTER -> List.of(Map.entry(ULT_BLOOD, 1), Map.entry(ULT_GOLDEN, 1), Map.entry(ULT_REVIVE, 1), Map.entry(ULT_REAPER, 1), Map.entry(ULT_ARCANE_BODY, 1));
+            // 2026-12-20 目标 2：真·无敌终点必须是四个防护支线终点均 100 级
+            case ULT_MASTER -> List.of(
+                    Map.entry(PATH_GUARD_PHYSICAL, 100), Map.entry(PATH_GUARD_MAGIC, 100),
+                    Map.entry(PATH_GUARD_TRUE, 100), Map.entry(PATH_GUARD_OTHER, 100));
             // 奥术神体（2026-09-14 奥术防护）：需先点出奥术壁垒与真解，形成“壁垒→真解→神体”链路
             case ULT_ARCANE_BODY -> List.of(Map.entry(ARCANE_BULWARK, 10), Map.entry(ARCANE_AMP, 5));
             case ULT_REVIVE -> List.of(Map.entry(LIFESTEAL, 50), Map.entry(CRIT, 50));
-            case ULT_REAPER -> List.of(Map.entry(ARMOR_PEN, 50), Map.entry(BLADE, 50));
-            case ULT_VOID_BODY -> List.of(Map.entry(ULT_MASTER, 1)); // 前置：全能精通
+            // 2026-12-20 目标 2：死神凝视 / 虚空神体已合并进最终双终点，旧 ID 退役。
+            case ULT_REAPER, ULT_VOID_BODY -> List.of();
+            // ===== 终局支线终点（2026-12-20，目标 2）=====
+            // 分支成员必须达到当前上限；终极支线终点再作为最终双终点的前置。
+            case PATH_PHYSICAL -> List.of(
+                    Map.entry(BLADE, 100), Map.entry(AMP_DAMAGE, 50),
+                    Map.entry(ARMOR_PEN, 100), Map.entry(AMP_ARMOR_PEN, 50),
+                    Map.entry(ULT_BLOOD, 1));
+            case PATH_TRUE -> List.of(Map.entry(AURA_DAMAGE, 100), Map.entry(AURA_EMPOWER, 1));
+            case PATH_CRIT -> List.of(Map.entry(CRIT, 100), Map.entry(AMP_CRIT, 50));
+            case PATH_GUARD_PHYSICAL -> List.of(
+                    Map.entry(TOUGH, 100), Map.entry(AMP_TOUGH, 50),
+                    Map.entry(AMP_ARMOR, 80), Map.entry(ULT_GOLDEN, 1));
+            case PATH_GUARD_MAGIC -> List.of(
+                    Map.entry(ARCANE_BULWARK, 100), Map.entry(ARCANE_AMP, 50),
+                    Map.entry(SPELL_DAMPEN, 50), Map.entry(ULT_ARCANE_BODY, 1));
+            case PATH_GUARD_OTHER -> List.of(
+                    Map.entry(FIRE_PROTECT, 1), Map.entry(WATER_BREATH, 1),
+                    Map.entry(DARK_VISION, 1), Map.entry(UNDERWATER_VISION, 1),
+                    Map.entry(ULT_REVIVE, 1));
             case AURA_DAMAGE, AURA_SPEED -> List.of(Map.entry(BLADE, 10), Map.entry(ATTACK_SPEED, 10)); // 锋刃/疾攻（等级压缩后 10）
             case AURA_EMPOWER -> List.of(Map.entry(AURA_DAMAGE, 5)); // 杀戮伤害（等级压缩后 5）
-            case AURA_VOID -> List.of(Map.entry(AURA_DAMAGE, 10)); // 杀戮伤害（等级压缩后 10）
+            // 2026-12-20 目标 2：真·秒杀终点必须是四个攻击支线终点均 100 级
+            case AURA_VOID -> List.of(
+                    Map.entry(PATH_PHYSICAL, 100), Map.entry(PATH_MAGIC, 100),
+                    Map.entry(PATH_TRUE, 100), Map.entry(PATH_CRIT, 100));
             // 机械共鸣：机械之星无前置；共鸣技能需 机械之星 + 对应原技能已学
             case MACHINE_LOOT_BOMB -> List.of(Map.entry(MACHINE_STAR, 1), Map.entry(LOOT_BOMB, 1));
             case MACHINE_UNBREAKABLE -> List.of(Map.entry(MACHINE_STAR, 1), Map.entry(UNBREAKABLE, 1));
@@ -1981,6 +2172,15 @@ public final class Skills {
             case FISH_SMELT -> Items.FURNACE;                 // 现钓现炼：熔炉
             case FISH_VACUUM -> Items.CHEST;                  // 定点渔获：箱子
             case FISH_BOMB -> Items.HEART_OF_THE_SEA;         // 渔获爆发：海洋之心
+            // ===== 终局支线终点（2026-12-20，目标 2）=====
+            case PATH_PHYSICAL -> Items.NETHERITE_SWORD;
+            case PATH_MAGIC -> Items.ENCHANTED_BOOK;
+            case PATH_TRUE -> Items.DRAGON_BREATH;
+            case PATH_CRIT -> Items.SPECTRAL_ARROW;
+            case PATH_GUARD_PHYSICAL -> Items.NETHERITE_CHESTPLATE;
+            case PATH_GUARD_MAGIC -> Items.ENCHANTED_GOLDEN_APPLE;
+            case PATH_GUARD_TRUE -> Items.END_CRYSTAL;
+            case PATH_GUARD_OTHER -> Items.TOTEM_OF_UNDYING;
             default -> Items.BARRIER;
         };
     }

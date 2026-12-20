@@ -13,9 +13,12 @@ import org.zifeng.skilltree.init.ModMenus;
 
 /**
  * 技能点转换机信息界面（无槽位，纯进度展示）。
- * ContainerData：
- *   0=进度百分比 1=已转换技能点 2=是否已绑定 3=当前每点消耗 4=无限制输入开关 5=红石关闭状态
- *   6/7=输入速率(64位高低32位) 8/9/10=机器BlockPos
+ * ContainerData（1.20.1 网络每格仅 16 位 short，大型字段拆分成 16 位分格）：
+ *   0=进度百分比 1=已转换技能点 bits0..15 2=是否已绑定 3=当前每点消耗 4=无限制输入开关
+ *   5=红石关闭状态 6/7=输入速率 bits0..31 8/9/10=机器BlockPos 低 16 位
+ *   11~13=已转换技能点 bits16..63 14/15=输入速率 bits32..63
+ *   16~18=机器BlockPos 高 16 位 19=当前每点消耗 bits16..31
+ * 注意：1.20.1 ContainerData 的每个数据槽在网络包中只发 16 位，任何超过 16 位的数值都必须拆分。
  */
 public class SkillPointConverterMenu extends AbstractContainerMenu {
     private final ContainerData data;
@@ -23,7 +26,7 @@ public class SkillPointConverterMenu extends AbstractContainerMenu {
     private final SkillPointConverterBlockEntity blockEntity;
 
     public SkillPointConverterMenu(int containerId, Inventory inventory) {
-        this(containerId, inventory, new SimpleContainerData(12), null);
+        this(containerId, inventory, new SimpleContainerData(20), null);
     }
 
     public SkillPointConverterMenu(int containerId, Inventory inventory, SkillPointConverterBlockEntity blockEntity) {
@@ -44,7 +47,10 @@ public class SkillPointConverterMenu extends AbstractContainerMenu {
 
     /** 机器方块位置：从同步数据槽恢复（客户端发 C2S 包用，服务端兜底） */
     public BlockPos getBlockPos() {
-        return new BlockPos(data.get(8), data.get(9), data.get(10));
+        return new BlockPos(
+                (data.get(16) << 16) | (data.get(8) & 0xFFFF),
+                (data.get(17) << 16) | (data.get(9) & 0xFFFF),
+                (data.get(18) << 16) | (data.get(10) & 0xFFFF));
     }
 
     public int getProgressPercent() {
@@ -53,7 +59,10 @@ public class SkillPointConverterMenu extends AbstractContainerMenu {
 
     /** 玩家累计已转换技能点（64 位，从高/低 32 位还原，突破 int 上限） */
     public long getTotalConverted() {
-        return ((long) data.get(11) << 32) | ((long) data.get(1) & 0xFFFFFFFFL);
+        return (data.get(1) & 0xFFFFL)
+                | ((data.get(11) & 0xFFFFL) << 16)
+                | ((data.get(12) & 0xFFFFL) << 32)
+                | ((data.get(13) & 0xFFFFL) << 48);
     }
 
     public boolean isBound() {
@@ -62,7 +71,7 @@ public class SkillPointConverterMenu extends AbstractContainerMenu {
 
     /** 当前每点技能点消耗（FE，阶梯制实时值） */
     public int getCurrentCost() {
-        return data.get(3);
+        return (data.get(3) & 0xFFFF) | ((data.get(19) & 0xFFFF) << 16);
     }
 
     /** GUI 无限制输入开关（true = 忽略输入速率限制） */
@@ -77,7 +86,10 @@ public class SkillPointConverterMenu extends AbstractContainerMenu {
 
     /** 本机器输入速率（FE/t，64 位，从高/低 32 位还原；为 0 时用 Config 默认） */
     public long getInputRate() {
-        long rate = ((long) data.get(7) << 32) | ((long) data.get(6) & 0xFFFFFFFFL);
+        long rate = (data.get(6) & 0xFFFFL)
+                | ((data.get(7) & 0xFFFFL) << 16)
+                | ((data.get(14) & 0xFFFFL) << 32)
+                | ((data.get(15) & 0xFFFFL) << 48);
         if (rate <= 0) {
             return Math.max(1, org.zifeng.skilltree.Config.MACHINE_MAX_INPUT_RATE.get());
         }

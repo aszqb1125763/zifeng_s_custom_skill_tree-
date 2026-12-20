@@ -14,6 +14,9 @@ public class ClientRegistrar {
         // ⚠️ 1.20.1：MenuScreens.register 需在 FMLClientSetupEvent（注册表冻结后）执行，
         //    直接调用会在 mod 构造阶段 RegistryObject.get() 崩溃（原 NeoForge 1.21 直调方式不可用）
         modEventBus.addListener(SkillPointConverterScreen::registerScreens);
+        modEventBus.addListener(org.zifeng.skilltree.client.screen.StarBeaconScreen::registerScreens);
+        modEventBus.addListener(org.zifeng.skilltree.client.screen.TrialGateScreen::registerScreens);
+        modEventBus.addListener(ClientRegistrar::onRegisterParticleProviders);
         // GAME 总线客户端事件手动注册（确保触发）
         MinecraftForge.EVENT_BUS.register(ModKeyBindingEvents.class);
         // 客户端会话层（2026-09-09：认链接/世界时钟/会话回收广播——死亡重生等场景清模块临时态，修木棍概率失效）
@@ -31,10 +34,16 @@ public class ClientRegistrar {
         MinecraftForge.EVENT_BUS.register(org.zifeng.skilltree.client.ClientTreasureEvents.class);
         // 杀戮光环·飞剑视觉（2026-10-21：8 把剑环绕 + 攻击时发射 + 地面冲击环，纯客户端零实体）
         MinecraftForge.EVENT_BUS.register(org.zifeng.skilltree.client.renderer.AuraSwordRenderer.class);
+        // 试炼 Boss 特效投射物（2026-12-20 第四轮）：服务端单包发射 + 客户端本地曲线插值
+        MinecraftForge.EVENT_BUS.register(org.zifeng.skilltree.client.renderer.BossSkillFxRenderer.class);
         // 杀戮光环·飞剑实体渲染器（2026-10-21：真实体飞剑，画一把竖立的钻石剑）
         modEventBus.addListener(ClientRegistrar::onRegisterEntityRenderers);
         // 方块扫描：已标记方块 id 的同类方块高亮（★ 2026-10-11，主动扫描 + RenderLevelStageEvent）
         MinecraftForge.EVENT_BUS.register(org.zifeng.skilltree.client.ClientBlockScanEvents.class);
+        if (org.zifeng.skilltree.compat.CuriosCompat.isLoaded()) {
+            MinecraftForge.EVENT_BUS.register(
+                    org.zifeng.skilltree.client.ClientCurioTooltipEvents.class);
+        }
         // 技能点变动左下角 HUD 提示（2026-08-25：不刷聊天栏，显示在聊天栏下方）
         MinecraftForge.EVENT_BUS.register(org.zifeng.skilltree.client.SkillPointHudRenderer.class);
         // 真实血量数字（2026-09-11：血条压缩后显示真实值；独立于血条渲染，兼容其他血条模组）
@@ -57,6 +66,10 @@ public class ClientRegistrar {
             org.zifeng.skilltree.client.MagnetExclusionClientState.onDisconnect(); // 磁铁屏蔽区缓存重置（防跨服残留）
             org.zifeng.skilltree.client.ZoneExclusionClientState.onDisconnect(); // 机械共鸣选区第一角重置（防跨服残留）
             org.zifeng.skilltree.client.ClientGlobalState.reset(); // 2026-08-28：全局状态缓存重置（防跨服残留）
+            org.zifeng.skilltree.client.ClientTrialState.reset();
+            org.zifeng.skilltree.client.ClientTrialCoinState.reset();
+            org.zifeng.skilltree.client.ClientShopState.reset();
+            org.zifeng.skilltree.client.BossSkillFxClientState.clear();
         });
     }
 
@@ -65,5 +78,18 @@ public class ClientRegistrar {
             net.minecraftforge.client.event.EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(org.zifeng.skilltree.init.ModEntities.AURA_SWORD.get(),
                 org.zifeng.skilltree.client.renderer.AuraSwordEntityRenderer::new);
+        event.registerEntityRenderer(org.zifeng.skilltree.init.ModEntities.ZIFENG_BOSS.get(),
+                org.zifeng.skilltree.client.renderer.ZifengBossRenderer::new);
+        event.registerBlockEntityRenderer(org.zifeng.skilltree.init.ModBlockEntities.TRIAL_GATE.get(),
+                org.zifeng.skilltree.client.renderer.StargateRenderer::new);
+        event.registerBlockEntityRenderer(org.zifeng.skilltree.init.ModBlockEntities.STAR_BEACON.get(),
+                org.zifeng.skilltree.client.renderer.StarBeaconRenderer::new);
+    }
+
+    /** 粒子提供者注册（MOD 总线：Forge 1.20.1 RegisterParticleProvidersEvent） */
+    private static void onRegisterParticleProviders(
+            net.minecraftforge.client.event.RegisterParticleProvidersEvent event) {
+        event.registerSpriteSet(org.zifeng.skilltree.init.ModParticles.STAR_SPARK.get(),
+                org.zifeng.skilltree.client.particle.StarSparkParticle.Provider::new);
     }
 }

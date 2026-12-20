@@ -39,6 +39,16 @@ versionRange = "[1.1.0,)"
 ordering = "AFTER"
 side = "BOTH"
 
+# ★ 2026-12-20 Curios API（可选）：试炼饰品自占槽兼容。
+#   编译期为 compileOnly；运行时未安装 Curios 时，饰品以普通物品回退（不可装备但不会崩溃）。
+#   ⚠️ Forge 的 versionRange 不能为空，这里必须写具体范围。
+[[dependencies.zifeng_s_custom_skill_tree]]
+modId = "curios"
+mandatory = false
+versionRange = "[5.0.0,)"
+ordering = "AFTER"
+side = "BOTH"
+
 # ★ 2026-10-11 拼音搜索兼容（可选）：技能树搜索框在装了 Just Enough Characters 时支持拼音。
 #   未安装时搜索退化为「汉字 / 英文名 / 技能 ID 子串匹配」，功能正常，绝不崩游戏。
 #   ⚠️ 客户端模组（side = CLIENT）—— 服务端不需要装。

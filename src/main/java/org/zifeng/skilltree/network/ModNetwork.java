@@ -167,6 +167,54 @@ public class ModNetwork {
                 .decoder(AuraSwordLaunchS2CPacket::decode)
                 .consumerMainThread(AuraSwordLaunchS2CPacket::handle)
                 .add();
+        // ===== 目标 4/5/8（2026-12-20）：星能信标 / 天劫试炼 / 试炼商店 =====
+        CHANNEL.messageBuilder(StarBeaconActionC2SPacket.class, id++)
+                .encoder(StarBeaconActionC2SPacket::encode)
+                .decoder(StarBeaconActionC2SPacket::decode)
+                .consumerMainThread(StarBeaconActionC2SPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(TrialGateStartC2SPacket.class, id++)
+                .encoder(TrialGateStartC2SPacket::encode)
+                .decoder(TrialGateStartC2SPacket::decode)
+                .consumerMainThread(TrialGateStartC2SPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(ShopPurchaseC2SPacket.class, id++)
+                .encoder(ShopPurchaseC2SPacket::encode)
+                .decoder(ShopPurchaseC2SPacket::decode)
+                .consumerMainThread(ShopPurchaseC2SPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(TrialStateS2CPacket.class, id++)
+                .encoder(TrialStateS2CPacket::encode)
+                .decoder(TrialStateS2CPacket::decode)
+                .consumerMainThread(TrialStateS2CPacket::handle)
+                .add();
+        // 试炼 Boss 特效投射物（2026-12-20 第四轮）：每次发射一条事件包，客户端本地插值
+        CHANNEL.messageBuilder(BossProjectileLaunchS2CPacket.class, id++)
+                .encoder(BossProjectileLaunchS2CPacket::encode)
+                .decoder(BossProjectileLaunchS2CPacket::decode)
+                .consumerMainThread(BossProjectileLaunchS2CPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(TrialCoinS2CPacket.class, id++)
+                .encoder(TrialCoinS2CPacket::encode)
+                .decoder(TrialCoinS2CPacket::decode)
+                .consumerMainThread(TrialCoinS2CPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(ShopCatalogS2CPacket.class, id++)
+                .encoder(ShopCatalogS2CPacket::encode)
+                .decoder(ShopCatalogS2CPacket::decode)
+                .consumerMainThread(ShopCatalogS2CPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(ShopPurchaseResultS2CPacket.class, id++)
+                .encoder(ShopPurchaseResultS2CPacket::encode)
+                .decoder(ShopPurchaseResultS2CPacket::decode)
+                .consumerMainThread(ShopPurchaseResultS2CPacket::handle)
+                .add();
+        // 试炼 Boss 空中瞬移流光（2026-12-20 追加反馈）：只发起点/终点事件，由客户端本地绘制
+        CHANNEL.messageBuilder(BossTeleportFxS2CPacket.class, id++)
+                .encoder(BossTeleportFxS2CPacket::encode)
+                .decoder(BossTeleportFxS2CPacket::decode)
+                .consumerMainThread(BossTeleportFxS2CPacket::handle)
+                .add();
     }
 
     /** 服务端 → 指定玩家 */

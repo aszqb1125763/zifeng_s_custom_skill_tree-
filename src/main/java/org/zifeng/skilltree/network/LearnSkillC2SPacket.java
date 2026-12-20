@@ -44,6 +44,11 @@ public class LearnSkillC2SPacket {
             }
             PlayerSkillSavedData data = PlayerSkillSavedData.get(player.serverLevel());
             PlayerSkillRecord record = data.getOrCreatePlayer(player.getUUID());
+            if (org.zifeng.skilltree.skill.SkillGate.isInTrial(player.getUUID())) {
+                player.sendSystemMessage(Component.translatable(
+                        "chat.zifeng_s_custom_skill_tree.trial_skill_tree_locked"));
+                return;
+            }
             String skillId = packet.skillId;
             // 校验技能 ID 合法 + 级数有效（防刷包）
             int levels = Math.max(1, Math.min(100, packet.levels));

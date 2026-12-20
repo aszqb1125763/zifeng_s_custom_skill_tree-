@@ -37,7 +37,7 @@ public class ToggleLockC2SPacket {
                 PlayerSkillRecord record = data.getOrCreatePlayer(player.getUUID());
                 if (record.getLearnedPoints(Skills.AURA_LOCK) <= 0) {
                     // 未学习：消耗技能点学习并开启
-                    double cost = Config.LOCK_COST.get();
+                    double cost = Skills.getCostAtLevel(Skills.AURA_LOCK, 0);
                     if (record.getSkillPoints() < cost - 1e-9) {
                         player.sendSystemMessage(Component.translatable(
                                 "chat.zifeng_s_custom_skill_tree.no_point_learn",

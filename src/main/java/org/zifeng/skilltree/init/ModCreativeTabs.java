@@ -21,6 +21,12 @@ public class ModCreativeTabs {
                     .displayItems((parameters, output) -> {
                         output.accept(ModItems.SKILL_POINT_CONVERTER_ITEM.get());
                         output.accept(ModItems.CREATIVE_ENERGY_ITEM.get());
+                        output.accept(ModItems.STAR_BEACON_ITEM.get());
+                        output.accept(ModItems.TRIAL_GATE_ITEM.get());
+                        output.accept(ModItems.STARDUST_FLASK.get());
+                        output.accept(ModItems.TRIAL_BLADE.get());
+                        output.accept(ModItems.STARLIGHT_RING.get());
+                        output.accept(ModItems.ECHO_AMULET.get());
                     })
                     .build());
 }

@@ -244,11 +244,19 @@ public final class GiftEvents {
         String ampSkill = Skills.getGiftAmpSkill(baptismSkill);
         int amp = 0;
         if (ampSkill != null && record.getLearnedPoints(ampSkill) > 0 && record.isEnabled(ampSkill)) {
-            amp = record.getActiveLevel(ampSkill);
+            // 2026-11-04：增幅上限削回 5 级 —— 旧存档残留 6-9 级也按 5 级结算
+            amp = Math.min(5, record.getActiveLevel(ampSkill));
         }
         int perGrant = 1 + amp;
         int total = perGrant * times;
-        record.addSkillPoints(total);
+        org.zifeng.skilltree.skill.SkillPointSource source =
+                org.zifeng.skilltree.skill.SkillPointSource.fromGiftSkill(baptismSkill);
+        if (source == null) {
+            return;
+        }
+        if (!source.grant(record, total)) {
+            return; // 包作者已关闭该馈赠来源：不加点，也不发增量包
+        }
         // ⚠️ 2026-08-25：每次发放立即显示（覆盖式，不合并）——馈赠来源专用行每次增加都显示
         // ⚠️ 2026-08-29：key 改为结构化（gift:skillId），客户端 HUD 按 key 转译（不再传中文名，支持多语言）
         java.util.Map<String, Double> rates = new HashMap<>();

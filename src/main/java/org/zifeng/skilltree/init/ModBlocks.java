@@ -9,6 +9,8 @@ import net.minecraftforge.registries.RegistryObject;
 import org.zifeng.skilltree.SkillTreeMod;
 import org.zifeng.skilltree.block.CreativeEnergyBlock;
 import org.zifeng.skilltree.block.SkillPointConverterBlock;
+import org.zifeng.skilltree.block.StarBeaconBlock;
+import org.zifeng.skilltree.block.TrialGateBlock;
 
 public class ModBlocks {
     public static final DeferredRegister<net.minecraft.world.level.block.Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, SkillTreeMod.MOD_ID);
@@ -37,4 +39,27 @@ public class ModBlocks {
                             .strength(2.0F)
                             .sound(SoundType.METAL)
                             .lightLevel(state -> 15)));
+
+    /** 星能信标（目标 4）：FE 供能并投射主人已学被动能力的建筑方块。 */
+    public static final RegistryObject<StarBeaconBlock> STAR_BEACON = BLOCKS.register(
+            "star_beacon",
+            () -> new StarBeaconBlock(
+                    BlockBehaviour.Properties.of()
+                            .mapColor(MapColor.COLOR_CYAN)
+                            .strength(5.0F, 1200.0F)
+                            .requiresCorrectToolForDrops()
+                            .lightLevel(state -> state.getValue(StarBeaconBlock.LIT) ? 12 : 0)
+                            .sound(SoundType.METAL)));
+
+    /** 天劫试炼入口平台（目标 5）：单个方块半格高，物品一次放置 3×3。 */
+    public static final RegistryObject<TrialGateBlock> TRIAL_GATE = BLOCKS.register(
+            "trial_gate",
+            () -> new TrialGateBlock(
+                    BlockBehaviour.Properties.of()
+                            .mapColor(MapColor.COLOR_PURPLE)
+                            .strength(5.0F, 1200.0F)
+                            .noOcclusion()
+                            .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)
+                            .lightLevel(state -> state.getValue(TrialGateBlock.CENTER) ? 12 : 0)
+                            .sound(SoundType.STONE)));
 }

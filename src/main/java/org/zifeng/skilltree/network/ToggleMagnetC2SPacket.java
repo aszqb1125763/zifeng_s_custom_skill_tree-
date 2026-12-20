@@ -37,7 +37,7 @@ public class ToggleMagnetC2SPacket {
                 PlayerSkillRecord record = data.getOrCreatePlayer(player.getUUID());
                 if (record.getLearnedPoints(Skills.AURA_MAGNET) <= 0) {
                     // 未学习：消耗技能点学习并开启
-                    double cost = Config.MAGNET_COST.get();
+                    double cost = Skills.getCostAtLevel(Skills.AURA_MAGNET, 0);
                     if (record.getSkillPoints() < cost - 1e-9) {
                         player.sendSystemMessage(Component.translatable(
                                 "chat.zifeng_s_custom_skill_tree.no_point_learn",

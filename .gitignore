@@ -14,6 +14,8 @@ bin/
 
 # 运行产物
 run/
+run-server-test/
+run-client-test/
 logs/
 crash-reports/
 
@@ -31,8 +33,9 @@ Thumbs.db
 build_*.txt
 javac.*.args
 
-# --- 第三方 mod 本地依赖（★ 2026-10-11：TaCZ 编译用 jar，54MB，勿提交）---
-libs/
+# --- 第三方 mod 本地依赖（TaCZ 编译用 jar 54MB，不提交；Curios 可选编译 API 入库）---
+libs/*
+!libs/curios-forge-5.14.1+1.20.1-api.jar
 mods-disabled/
 
 # --- 打包归档产物 ---

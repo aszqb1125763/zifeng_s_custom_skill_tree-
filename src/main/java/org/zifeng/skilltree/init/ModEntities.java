@@ -7,6 +7,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
 import org.zifeng.skilltree.SkillTreeMod;
 import org.zifeng.skilltree.entity.AuraSwordEntity;
+import org.zifeng.skilltree.entity.ZifengBossEntity;
 
 /**
  * 实体注册（2026-10-21 新增：杀戮光环·飞剑实体）。
@@ -28,4 +29,12 @@ public class ModEntities {
                     .clientTrackingRange(8)
                     .updateInterval(1)
                     .build("aura_sword"));
+
+    public static final RegistryObject<EntityType<ZifengBossEntity>> ZIFENG_BOSS =
+            ENTITIES.register("zifeng_boss", () -> EntityType.Builder
+                    .<ZifengBossEntity>of(ZifengBossEntity::new, MobCategory.MONSTER)
+                    .sized(0.6F, 1.8F)
+                    .clientTrackingRange(10)
+                    .updateInterval(2)
+                    .build("zifeng_boss"));
 }

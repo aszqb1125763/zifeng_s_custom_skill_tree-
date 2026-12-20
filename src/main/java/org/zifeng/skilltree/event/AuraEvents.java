@@ -14,6 +14,7 @@ import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.GameRules;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.event.TickEvent;
+import org.zifeng.skilltree.combat.FinalCombat;
 import org.zifeng.skilltree.data.PlayerSkillRecord;
 import org.zifeng.skilltree.data.PlayerSkillSavedData;
 import org.zifeng.skilltree.skill.SkillEffects;
@@ -563,8 +564,7 @@ public class AuraEvents {
                     }
                 }
             }
-        } else {
-            // 兜底（旧飞剑实体/无等级数据）：保持原来的硬杀
+        } else if (voidSpear && FinalCombat.isFinalAttack(getRecord(player))) {
             for (LivingEntity victim : victims) {
                 if (victim.isAlive()) {
                     final net.minecraft.world.phys.Vec3 pos = victim.position();
@@ -641,11 +641,13 @@ public class AuraEvents {
             if (!(targetEntity instanceof LivingEntity target)) {
                 return; // 其他非 LivingEntity 实体（如物品/箭）跳过
             }
+            // 目标 2：虚空秒杀/处决不是“点亮即秒杀”，仅当真·秒杀全部门槛满足时生效。
+            boolean canVoidKill = voidSpear && FinalCombat.isFinalAttack(getRecord(player));
             // 虚空之矛秒杀（参考虚空之矛 damageLoop + forceFinish）：对普通生物直接绝对秒杀（1 亿×循环+兜底强杀）
             // 虚空之矛秒杀（2026-08-15 优化）：
             //   · 普通怪：混沌伤害源秒杀（3 次 hurt + forceFinish），伤害挂 Boss 判定（chaotic 标签）
             //   · Boss/DE 守卫：混沌秒杀优先（混沌伤害源可穿透 Boss 免疫），未击杀再走混沌连击削盾兜底
-            if (voidSpear && !isBossEntity(target)) {
+            if (canVoidKill && !isBossEntity(target)) {
                 voidSpearKill(serverLevel, player, target);
                 return;
             }
@@ -669,7 +671,7 @@ public class AuraEvents {
             if (isBossEntity(target)) {
                 DamageSource chaosSource = buildChaosSource(serverLevel, player);
                 if (chaosSource != null) {
-                    if (voidSpear) {
+                    if (canVoidKill) {
                         // 虚空之矛混沌秒杀 Boss：3 次混沌伤害（1 亿）→ 未死再 forceFinish
                         voidSpearKill(serverLevel, player, target);
                         if (!target.isAlive()) {
@@ -712,8 +714,11 @@ public class AuraEvents {
                 double chaosRatio = org.zifeng.skilltree.Config.AURA_CHAOS_DAMAGE_RATIO.get();
                 if (empower && chaosRatio > 0) {
                     float chaosDamage = Math.max(1.0F, finalDamage * (float) chaosRatio);
-                    // 魔法伤害无视护甲（混沌武器的真实伤害特性）
-                    target.hurt(player.damageSources().indirectMagic(player, player), chaosDamage);
+                    // 目标 2：附加混沌伤害改用混沌源（本模组 chaos_damage = 真伤标签；
+                    // 若装了 DE 也可能为 chaos_implosion），让真伤支线对它生效。无可用混沌源时回退法术。
+                    DamageSource chaosSource = buildChaosSource(serverLevel, player);
+                    target.hurt(chaosSource != null ? chaosSource
+                            : player.damageSources().indirectMagic(player, player), chaosDamage);
                     // 混沌能量粒子已删除（2026-08-15 测试）
                 }
                 // 伤害指示粒子已删除（2026-08-15 测试：排查粒子是否导致卡顿）
@@ -868,7 +873,8 @@ public class AuraEvents {
      * 而不是另写一份「设个超大伤害」——这样两边的行为永远一致，不会各自漂移。
      */
     static void voidSpearKill(ServerLevel level, ServerPlayer player, LivingEntity target) {
-        if (target == null || !target.isAlive()) {
+        if (target == null || !target.isAlive()
+                || !FinalCombat.isFinalAttack(getRecord(player))) {
             return;
         }
         // ① 混沌伤害源优先（Boss 判定挂载：chaotic 标签可穿透 DE 守卫护盾/Boss 免疫）；
@@ -939,6 +945,14 @@ public class AuraEvents {
                         default -> !hostile;     // 敌对模式（默认）：非敌对（治愈默认奶友好）
                     };
                 });
+        applyHealEffect(allies, level);
+    }
+
+    /**
+     * 把“治愈光环”的最终效果应用到目标列表（供玩家光环与星能信标共用）。
+     * 目标筛选仍由调用方负责；这里只复用等级→药水等级/额外治疗量的原有结算。
+     */
+    public static void applyHealEffect(List<LivingEntity> allies, int skillLevel) {
         // 生命回复效果：时长 2400 tick = 2 分钟
         //
         // ⚠️ amplifier 封顶 6（★ 2026-09-20 修复用户报的「几十级以后再升就无效」）：
@@ -950,9 +964,9 @@ public class AuraEvents {
         //   但面板/行内显示照常从 +6 涨到 +49 → 「看着在涨、实际不变」。
         //   现改为：1~7 级走原版药水；7 级以上的成长由「额外直接治疗」承担（线性）。
         final int REGEN_AMP_CAP = 6;
-        final int amp = Math.min(REGEN_AMP_CAP, level - 1);
+        final int amp = Math.min(REGEN_AMP_CAP, skillLevel - 1);
         // 7 级起每级额外 +1 血（直接治疗，绕过原版药水等级上限）：50 级 = +44 血/周期
-        final float extraHeal = Math.max(0, level - 6);
+        final float extraHeal = Math.max(0, skillLevel - 6);
         var regen = new net.minecraft.world.effect.MobEffectInstance(
                 net.minecraft.world.effect.MobEffects.REGENERATION, 2400, amp, false, false, true);
         for (LivingEntity ally : allies) {
@@ -984,7 +998,14 @@ public class AuraEvents {
         if (player.tickCount % 20 != 0) {
             return; // 每秒一次
         }
-        player.giveExperiencePoints(1000 * level);
+        applyXpEffect(player, level);
+    }
+
+    /** 把“汲灵之环”的每秒经验结算应用到目标玩家（供玩家光环与星能信标共用）。 */
+    public static void applyXpEffect(ServerPlayer target, int skillLevel) {
+        if (target != null && skillLevel > 0) {
+            target.giveExperiencePoints(1000 * skillLevel);
+        }
     }
 
     /** Z-Link 门面迁移用：模块取玩家技能记录（原 private，改 public 供 system 包调用） */

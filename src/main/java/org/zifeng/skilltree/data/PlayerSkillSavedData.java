@@ -58,6 +58,23 @@ public class PlayerSkillSavedData extends SavedData {
         setDirty();
     }
 
+    /** 统计指定键前缀下某玩家拥有的机器数量（星能信标用于 per-player 限额）。 */
+    public int countMachinesForOwner(UUID owner, String keyPrefix) {
+        if (owner == null) {
+            return 0;
+        }
+        int count = 0;
+        for (Map.Entry<String, UUID> entry : machineOwnerMap.entrySet()) {
+            if (!owner.equals(entry.getValue())) {
+                continue;
+            }
+            if (keyPrefix == null || keyPrefix.isEmpty() || entry.getKey().startsWith(keyPrefix)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     /** 静态缓存（2026-08-13 性能优化）：SavedData 实例在服务器生命周期内不变，缓存避免
      *  每 tick 每个玩家 getRecord 时重复 new Factory + computeIfAbsent（原实现每 tick 3+ 次垃圾分配）。 */
     private static volatile net.minecraft.server.MinecraftServer cachedServer;
@@ -96,12 +113,14 @@ public class PlayerSkillSavedData extends SavedData {
 
     public static PlayerSkillSavedData load(CompoundTag tag) {
         PlayerSkillSavedData data = new PlayerSkillSavedData();
+        boolean migrated = false;
         ListTag playersList = tag.getList("Players", Tag.TAG_COMPOUND);
         for (int i = 0; i < playersList.size(); i++) {
             PlayerSkillRecord record = PlayerSkillRecord.load(playersList.getCompound(i));
             // 防御：load 可能返回 null（Owner 缺失/损坏），跳过避免 NPE
             if (record != null) {
                 data.players.put(record.getOwner(), record);
+                migrated |= record.hadLoadMigration();
             }
         }
         ListTag machineList = tag.getList("MachineOwners", Tag.TAG_COMPOUND);
@@ -111,6 +130,10 @@ public class PlayerSkillSavedData extends SavedData {
             if (!key.isBlank() && machineTag.hasUUID("Owner")) {
                 data.machineOwnerMap.put(key, machineTag.getUUID("Owner"));
             }
+        }
+        if (migrated) {
+            // 迁移可能发生在 SavedData 读取阶段；不标记 dirty 的话可能直到玩家其他操作才落盘。
+            data.setDirty();
         }
         return data;
     }
